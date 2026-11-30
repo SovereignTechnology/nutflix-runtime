@@ -429,3 +429,79 @@ describe('what a play measured, for the installed app’s play proof', () => {
     expect(options.origins).toEqual(want);
   });
 });
+
+describe('a stop with no HyperDHT stream to fall back on', () => {
+  const STOPPED = /no HyperDHT seeder serves this video/;
+
+  function session(lib: FakeLib): WebRtcNfxSession {
+    return new WebRtcNfxSession({
+      videoId: addrOf(new Key(), 'free-video'),
+      manifestJson: '{"kind":38504}',
+      sid: null,
+      originUrl: null,
+      origins: [{ url: 'https://web.example/o' }],
+      renditions: [],
+      meshRelays: [],
+      iceServers: [],
+      player: lib,
+      worker: { close: () => Promise.resolve() },
+      openProgressive: null,
+    });
+  }
+
+  const attachTo = (s: WebRtcNfxSession): { el: HTMLVideoElement; off: () => void } => {
+    const el = document.createElement('video');
+    el.play = (): Promise<void> => Promise.resolve();
+    return { el, off: s.source.attach(el) };
+  };
+
+  const stops = (s: WebRtcNfxSession): number =>
+    s.problems.filter((p) => STOPPED.test(p.message)).length;
+
+  it('stops that attachment only: a later one opens the player, picks renditions, and says when it stops', async () => {
+    const lib = new FakeLib();
+    const s = session(lib);
+    lib.fails = true;
+    const first = attachTo(s);
+    await flush();
+    expect(stops(s)).toBe(1);
+    // Nothing fell back: there is no stream to have fallen back to.
+    expect(s.fellBack).toBe(false);
+    first.off();
+
+    lib.fails = false;
+    attachTo(s);
+    await flush();
+    expect(lib.opened).toHaveLength(2);
+    lib.emit({
+      type: 'levels',
+      levels: [
+        { index: 0, id: '720p', width: 1280, height: 720, bitrate: 2 },
+        { index: 1, id: '360p', width: 640, height: 360, bitrate: 1 },
+      ],
+    });
+    await expect(s.setRendition('360p')).resolves.toBeUndefined();
+    expect(lib.setLevels).toEqual([1]);
+
+    // A fatal error in this attachment stops it, and says so again.
+    lib.emit({ type: 'error', message: 'mediaError:bufferAppendError' });
+    await flush();
+    expect(lib.sessions[0]?.destroyed).toBe(1);
+    expect(stops(s)).toBe(2);
+    await expect(s.setRendition('360p')).rejects.toThrow(/no such rendition/);
+    await s.close();
+  });
+
+  it('says it once per attachment, however many fatal errors follow', async () => {
+    const lib = new FakeLib();
+    const s = session(lib);
+    attachTo(s);
+    await flush();
+    lib.emit({ type: 'error', message: 'networkError:fragLoadError' });
+    lib.emit({ type: 'error', message: 'again' });
+    await flush();
+    expect(stops(s)).toBe(1);
+    expect(lib.sessions[0]?.destroyed).toBe(1);
+    await s.close();
+  });
+});

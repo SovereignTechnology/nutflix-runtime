@@ -117,6 +117,9 @@ describe('hyperdhtEndpoints', () => {
 });
 
 describe('beaconOrigin: https only, no query, fragment or credentials, a public host', () => {
+  // Made at run time: no password, however fake, is committed (the user-info case below).
+  const password = crypto.randomUUID().replaceAll('-', '');
+
   it.each([
     ['https://cdn.example/o', 'https://cdn.example/o'],
     ['https://cdn.example/o/', 'https://cdn.example/o'],
@@ -126,6 +129,8 @@ describe('beaconOrigin: https only, no query, fragment or credentials, a public 
     ['https://web.nutflix.xyz/o', 'https://web.nutflix.xyz/o'],
     ['https://93.184.215.14/o', 'https://93.184.215.14/o'],
     ['https://[2606:4700::6810:84e5]/o', 'https://[2606:4700::6810:84e5]/o'],
+    // NAT64's well-known prefix of a public address stays public (RFC 6052).
+    ['https://[64:ff9b::5db8:d70e]/o', 'https://[64:ff9b::5db8:d70e]/o'],
   ])('%s → %s', (raw, base) => {
     expect(beaconOrigin(raw)).toBe(base);
   });
@@ -138,7 +143,7 @@ describe('beaconOrigin: https only, no query, fragment or credentials, a public 
     ['https://cdn.example/o?', 'an empty query'],
     ['https://cdn.example/o#x', 'a fragment'],
     ['https://cdn.example/o#', 'an empty fragment'],
-    ['https://user:pw@cdn.example/o', 'credentials'],
+    [`https://user:${password}@cdn.example/o`, 'credentials'],
     ['https://user@cdn.example/o', 'a user name'],
     ['https://@cdn.example/o', 'an empty user-info'],
     ['https://evil.example\\@cdn.example/o', 'a backslash'],
@@ -159,6 +164,8 @@ describe('beaconOrigin: https only, no query, fragment or credentials, a public 
     ['https://[fe80::1]/o', 'IPv6 link-local'],
     ['https://[fd00::1]/o', 'IPv6 unique-local'],
     ['https://[::ffff:127.0.0.1]/o', 'IPv4-mapped loopback'],
+    ['https://[64:ff9b:1::c0a8:101]/o', 'NAT64 local-use (RFC 8215)'],
+    ['https://[64:ff9b:1:ffff::5db8:d70e]/o', 'NAT64 local-use, whatever it embeds'],
     ['https://[::ffff:192.168.0.1]/o', 'IPv4-mapped LAN'],
     ['https://router/o', 'a single label'],
     ['https://nas.local/o', 'mDNS'],

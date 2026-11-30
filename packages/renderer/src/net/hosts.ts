@@ -90,6 +90,9 @@ function v6Blocked(g: readonly number[]): boolean {
     if (f === 0xffff) return embeddedV4(g6, h);
     if (f === 0) return embeddedV4(g6, h);
   }
+  // NAT64's local-use prefix (RFC 8215): never globally reachable, and on a network that uses it,
+  // it reaches that network's own IPv4 hosts whatever the low bits say.
+  if (a === 0x64 && b === 0xff9b && c === 1) return true;
   if (a === 0x64 && b === 0xff9b && c === 0 && d === 0 && e === 0 && f === 0)
     return embeddedV4(g6, h);
   if (a === 0x2002) return embeddedV4(b, c);

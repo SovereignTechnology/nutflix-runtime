@@ -102,6 +102,11 @@ interface Attachment {
   readonly ac: AbortController;
   readonly el: HTMLVideoElement;
   session: NfxLibSession | null;
+  /**
+   * The player stopped in this attachment. Without a progressive stream to go on with, that is
+   * all it means: the session has not fallen back, and a later attachment opens the player anew.
+   */
+  stopped: boolean;
 }
 
 /**
@@ -325,7 +330,7 @@ export class WebRtcNfxSession implements NfxPlaySession {
     if (this.#closed !== null) return () => undefined;
     const el = asVideoElement(raw);
     this.#detach();
-    const slot: Attachment = { ac: new AbortController(), el, session: null };
+    const slot: Attachment = { ac: new AbortController(), el, session: null, stopped: false };
     this.#attached = slot;
     if (this.#progressive !== null) this.#playProgressive(el, this.#progressive, 0);
     else void this.#open(slot);
@@ -420,10 +425,15 @@ export class WebRtcNfxSession implements NfxPlaySession {
     }
   }
 
-  /** Once: the player is closed, the origin's worker session too, and the stream takes over. */
+  /**
+   * Once per attachment, the player is closed. With a progressive stream to go on with, once per
+   * session: the origin's worker session closes too, and the stream takes over for good. Without
+   * one, only this attachment stops: the session has not fallen back, so a later attachment opens
+   * the player again, picks renditions and can stop (and say so) in its turn.
+   */
   async #fallback(slot: Attachment): Promise<void> {
-    if (this.#fellBack || this.#closed !== null) return;
-    this.#fellBack = true;
+    if (this.#fellBack || this.#closed !== null || slot.stopped) return;
+    slot.stopped = true;
     const at = Number.isFinite(slot.el.currentTime) ? slot.el.currentTime : 0;
     slot.ac.abort();
     slot.session?.destroy();
@@ -439,6 +449,7 @@ export class WebRtcNfxSession implements NfxPlaySession {
       });
       return;
     }
+    this.#fellBack = true;
     this.#problem({
       kind: 'stopped',
       message: `The ${this.#o.meshRelays.length === 0 ? 'web' : 'WebRTC'} player stopped: playing over HyperDHT alone.`,

@@ -191,6 +191,7 @@ describe('https: to a private host', () => {
     ['IPv4-mapped loopback', 'https://[::ffff:127.0.0.1]/', 443],
     ['IPv4-mapped LAN', 'https://[::ffff:192.168.0.1]/', 443],
     ['NAT64 of a private address', 'https://[64:ff9b::a00:1]/', 443],
+    ['NAT64 local-use (RFC 8215)', 'https://[64:ff9b:1::c0a8:101]/', 443],
     ['6to4 of a private address', 'https://[2002:c0a8:101::]/', 443],
     // Names that are local whatever DNS says: Chromium maps localhost itself; .local is mDNS.
     ['localhost', 'https://localhost/', 443],
@@ -207,6 +208,7 @@ describe('https: to a private host', () => {
   it.each([
     'https://93.184.215.14/o',
     'https://[2606:4700::6810:84e5]/o',
+    'https://[64:ff9b::5db8:d70e]/o',
     'https://web.nutflix.xyz/o',
     // Names that only look local, and others whose address only DNS knows (a known limit).
     'https://localhost.example/',
@@ -263,6 +265,8 @@ describe('https: to a private host', () => {
       '[::1]',
       '[fd00::1]',
       '[::ffff:7f00:1]',
+      '[64:ff9b:1::c0a8:101]',
+      '[64:ff9b::5db8:d70e]',
       '[2606:4700::6810:84e5]',
       '[::1',
       '999.1.1.1',
