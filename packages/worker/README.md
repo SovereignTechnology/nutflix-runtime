@@ -163,9 +163,10 @@ Every other request fails `not-ready` until `init` has answered. A second `init`
 - **`logLevel`** is the least severe level sent as `log` events. The default is `info`.
 - **`localKey`** says whether this run may use a passphrase-sealed key. Only `true` allows it;
   absent means no (see "The signer").
-- **`watchOnly`**, when `true`, is shape (b): nothing stored is served, no listener opens at `init`
-  or later, and `nfx.seed.start`, `seeding.watch`, `seeding.resume` and `seeding.set` with
-  `watched: true` fail `unsupported-input`.
+- **`watchOnly`**, when `true`, is shape (b): nothing stored is served, no seeding listener (a
+  HyperDHT server) opens at `init` or later, and `nfx.seed.start`, `seeding.watch`,
+  `seeding.resume` and `seeding.set` with `watched: true` fail `unsupported-input`. A play still
+  opens its two loopback servers (see "Layout").
 
 At start, the worker listens again for the videos it may serve (see "Seeding"). With none, it
 starts no DHT node.
