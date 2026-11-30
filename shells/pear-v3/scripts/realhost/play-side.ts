@@ -81,6 +81,8 @@ const arg = (name: string, dflt?: string): string => {
 const WORK = resolve(arg('work'));
 const NONCE = arg('nonce');
 const WAIT_MS = minutesArg(arg('wait-min', '30'), 'wait-min');
+/** How long to wait for the seeding machine's link, within `--wait-min` (`--find-min`, 30). */
+const FIND_MS = minutesArg(arg('find-min', '30'), 'find-min');
 /** A dry run on ONE machine (`guest.sh both`): the relay is already on this loopback, no tunnel. */
 const LOCAL = argv.includes('--local');
 /**
@@ -311,6 +313,8 @@ async function main(): Promise<number> {
   summary['natY'] = natFacts(node);
   say(`this machine on the public DHT: ${JSON.stringify(summary['natY'])}`);
   const deadline = Date.now() + WAIT_MS;
+  // A seeding machine that never comes must not hold this machine's runner for long.
+  const findBy = Date.now() + FIND_MS;
   let tunnel: Awaited<ReturnType<typeof tunnelClient>> | undefined;
   try {
     // ---- the seeding machine: its tunnel on the topic, then its relay through it ------------------
@@ -321,7 +325,8 @@ async function main(): Promise<number> {
     let dead = 0;
     // `--only-t2`: nothing to wait for here; test 2 waits for its own link below.
     while (got === null && !ONLY_T2) {
-      if (Date.now() > deadline) throw new Error('the seeding machine never named a seeded link');
+      if (Date.now() > Math.min(deadline, findBy))
+        throw new Error('the seeding machine named no seeded link in time');
       if (LOCAL && (await status()) !== null) {
         got = await info();
       } else if (!LOCAL && tunnel === undefined) {

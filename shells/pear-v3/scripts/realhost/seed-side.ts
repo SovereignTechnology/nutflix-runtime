@@ -111,6 +111,8 @@ const arg = (name: string, dflt?: string): string => {
 };
 const WORK = resolve(arg('work'));
 const WAIT_MS = minutesArg(arg('wait-min', '60'), 'wait-min');
+/** How long to wait for the playing machine to reach the tunnel, within `--wait-min` (30). */
+const FIND_MS = minutesArg(arg('find-min', '30'), 'find-min');
 const NONCE = arg('nonce');
 /** Test 4 (shape b) is on unless `--no-t4` says it is not run. */
 const T4 = !argv.includes('--no-t4');
@@ -670,6 +672,7 @@ async function main(): Promise<number> {
 
     // ---- test 1: wait for the app on the other machine ---------------------------------------------
     const deadline = Date.now() + WAIT_MS;
+    const readyAt = Date.now();
     const appBeacon = (): AppBeacon | undefined => {
       const own = ownKeys();
       let best: AppBeacon | undefined;
@@ -697,6 +700,12 @@ async function main(): Promise<number> {
       }
       // The app plays first; its beacon comes once it serves what it stored (every 60 s).
       if (appBeacon() !== undefined && playedAt !== 0 && Date.now() - playedAt > 20_000) break;
+      // No playing machine came through the tunnel: do not hold this machine's runner for long.
+      if (tunnel.stats.connections === 0 && Date.now() - readyAt > FIND_MS) {
+        say(`no playing machine reached the tunnel in ${String(FIND_MS / 60_000)} min`);
+        rel.state = { ...rel.state, t4: 'failed' };
+        break;
+      }
       // The app on Y has stopped (or never ran): nothing more is coming from it.
       if (rel.marks.includes('t1-failed') || rel.marks.includes('t1-ended')) break;
       await sleep(2000);
@@ -751,7 +760,9 @@ async function main(): Promise<number> {
     say(`test 3: ${JSON.stringify(summary['T3'])}`);
 
     // ---- test 4: shape (b), the same clip from two new seeders -------------------------------------
-    if (v2 !== undefined) {
+    // Nobody came through the tunnel: tests 3 and 4 have no one to run them, and nothing to wait for.
+    const nobody = tunnel.stats.connections === 0;
+    if (v2 !== undefined && !nobody) {
       await closeLive();
       const made: Record<string, unknown> = await Promise.race([
         v2.result,
@@ -789,7 +800,7 @@ async function main(): Promise<number> {
     }
 
     // ---- the playing machine says when it is done (test 2 needs nothing here) ----------------------
-    while (Date.now() < deadline && !rel.marks.includes('finished')) await sleep(2000);
+    while (!nobody && Date.now() < deadline && !rel.marks.includes('finished')) await sleep(2000);
     summary['marks'] = rel.marks;
   } catch (e) {
     summary['error'] = e instanceof Error ? (e.stack ?? e.message) : String(e);

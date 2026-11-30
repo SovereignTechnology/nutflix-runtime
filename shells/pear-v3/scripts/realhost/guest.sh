@@ -21,7 +21,8 @@ LOGS=$(mktemp -d /tmp/realhost-logs.XXXXXX)
 beat() { while sleep 30; do echo "[guest] $(date -u +%H:%M:%S) still working"; done; }
 beat &
 BEAT=$!
-trap 'kill $BEAT 2>/dev/null || true; rm -rf "$LOGS"' EXIT
+WD=''
+trap 'kill $BEAT $WD 2>/dev/null || true; rm -rf "$LOGS"' EXIT
 
 echo "[guest] $(uname -srm); $(. /etc/os-release && echo "$PRETTY_NAME"); node $(node --version); $(nproc) cpus"
 apt-get update -qq >/dev/null
@@ -79,6 +80,38 @@ appimage_runtime() {
   echo "[guest] AppImage runtime ${url##*/} (the package step checks its sha256)"
 }
 
+# A cancelled job's script runs on in its guest and holds a shared runner, so each side stops itself
+# when the job is cancelled: GitLab's word (the job's own token reads its status, and is refused
+# once the job has ended) or a cancel file. Nothing of the answer but the status is kept.
+watchdog() {
+  local pgid=$1 cancel=${REALHOST_CANCEL_FILE:-/tmp/realhost-cancel} seen='' code st why
+  while kill -0 -- "-$pgid" 2>/dev/null; do
+    sleep 30
+    why=
+    if [ -e "$cancel" ]; then
+      why="a cancel file"
+    elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ]; then
+      st=$(curl -sS --max-time 10 -o "$LOGS/job.json" -w '%{http_code}' --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/job" 2>/dev/null) || st=
+      code=$st
+      st=$(grep -o '"status":"[a-z_]*"' "$LOGS/job.json" 2>/dev/null | head -1)
+      rm -f "$LOGS/job.json"
+      if [ "$code" = 200 ]; then
+        seen=1
+        case "$st" in *canceling* | *canceled*) why="GitLab cancelled the job" ;; esac
+      elif [ -n "$seen" ] && { [ "$code" = 401 ] || [ "$code" = 403 ]; }; then
+        why="GitLab ended the job (its token is refused)"
+      fi
+    fi
+    if [ -n "$why" ]; then
+      echo "[guest] $(date -u +%H:%M:%S) $why: stopping this side"
+      kill -TERM -- "-$pgid" 2>/dev/null || true
+      sleep 15
+      kill -KILL -- "-$pgid" 2>/dev/null || true
+      return 0
+    fi
+  done
+}
+
 # The playing side's user, and whether it may make the user namespaces Chromium's sandbox needs.
 play_user() {
   sysctl -w kernel.unprivileged_userns_clone=1 >/dev/null 2>&1 || true
@@ -123,7 +156,15 @@ case "$side" in
   seed)
     appimage_runtime
     work=$(mktemp -d /tmp/realhost-seed.XXXXXX)
-    node shells/pear-v3/scripts/realhost/seed-side.ts --work "$work" "$@"
+    setsid node shells/pear-v3/scripts/realhost/seed-side.ts --work "$work" "$@" &
+    side=$!
+    watchdog "$side" &
+    WD=$!
+    set +e
+    wait "$side"
+    rc=$?
+    set -e
+    exit "$rc"
     ;;
   both)
     # A dry run on ONE machine (no NAT between the two sides): the mechanics, not the proof.
@@ -146,9 +187,18 @@ case "$side" in
     ;;
   play)
     play_user
+    playwork=$(runuser -u rh -- mktemp -d /tmp/realhost-play.XXXXXX)
     # shellcheck disable=SC2086
-    runuser -u rh -- env HOME=/home/rh TMPDIR=/tmp PATH="$PATH" xvfb-run -a -s '-screen 0 1280x800x24' \
-      node shells/pear-v3/scripts/realhost/play-side.ts --work "$(runuser -u rh -- mktemp -d /tmp/realhost-play.XXXXXX)" $sbx "$@"
+    setsid runuser -u rh -- env HOME=/home/rh TMPDIR=/tmp PATH="$PATH" xvfb-run -a -s '-screen 0 1280x800x24' \
+      node shells/pear-v3/scripts/realhost/play-side.ts --work "$playwork" $sbx "$@" &
+    side=$!
+    watchdog "$side" &
+    WD=$!
+    set +e
+    wait "$side"
+    rc=$?
+    set -e
+    exit "$rc"
     ;;
   *)
     echo "seed, play, both or check" >&2
