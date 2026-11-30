@@ -431,7 +431,7 @@ describe('what a play measured, for the installed app’s play proof', () => {
 });
 
 describe('a stop with no HyperDHT stream to fall back on', () => {
-  const STOPPED = /no HyperDHT seeder serves this video/;
+  const STOPPED = 'no HyperDHT seeder serves this video';
 
   function session(lib: FakeLib): WebRtcNfxSession {
     return new WebRtcNfxSession({
@@ -456,7 +456,7 @@ describe('a stop with no HyperDHT stream to fall back on', () => {
   };
 
   const stops = (s: WebRtcNfxSession): number =>
-    s.problems.filter((p) => STOPPED.test(p.message)).length;
+    s.problems.filter((p) => p.message.includes(STOPPED)).length;
 
   it('stops that attachment only: a later one opens the player, picks renditions, and says when it stops', async () => {
     const lib = new FakeLib();
