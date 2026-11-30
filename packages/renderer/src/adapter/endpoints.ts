@@ -218,8 +218,12 @@ export function httpsOrigins(
     return claim === null || (claim !== undefined && claim.length > 0);
   };
   const reachable = perBeacon.filter((os) => os.some(serves)).length;
-  // `Array.prototype.sort` is stable: ties keep first-seen order.
-  const ranked = [...origins].sort((x, y) => y[1].n - x[1].n);
+  // Origins that still serve something first, then by how many seeders name each, so ones left
+  // serving nothing cannot take the places under the cap; they fill only what is left. `sort` is
+  // stable: ties keep first-seen order.
+  const ranked = [...origins].sort(
+    (x, y) => Number(serves(y[0])) - Number(serves(x[0])) || y[1].n - x[1].n,
+  );
   return {
     origins: ranked.slice(0, MAX_BEACON_ORIGINS).map(([url, { claim }]) => playOrigin(url, claim)),
     seeders: beacons.length,

@@ -383,6 +383,25 @@ describe('what an origin serves (NFX-03 §4): a beacon narrows it, never widens 
     expect(httpsOrigins(video, mixed, T)).toMatchObject({ seeders: 3, reachable: 1 });
   });
 
+  it('origins that serve nothing never push one that serves something out of the 8 places', () => {
+    const four = (from: number, claim: string[]): ReturnType<typeof https>[] =>
+      [0, 1, 2, 3].map((i) => https(`https://o${String(from + i)}.example/o`, claim));
+    const events = [
+      // o0-o7: each named twice, with claims that share nothing, so each serves nothing.
+      beacon(new Key(), addr, four(0, ['360p'])),
+      beacon(new Key(), addr, four(0, ['720p'])),
+      beacon(new Key(), addr, four(4, ['360p'])),
+      beacon(new Key(), addr, four(4, ['720p'])),
+      // Named once, every rendition.
+      beacon(new Key(), addr, [https('https://serving.example/o')]),
+    ];
+    const found = httpsOrigins(video, events, T);
+    expect(found.origins).toHaveLength(MAX_BEACON_ORIGINS);
+    expect(found.origins[0]).toEqual({ url: 'https://serving.example/o' });
+    expect(found.origins.slice(1).every((o) => o.renditions?.length === 0)).toBe(true);
+    expect(found).toMatchObject({ seeders: 5, reachable: 1 });
+  });
+
   it('originClaim: ids of at most 64 characters, each once, the first 32; narrowClaim intersects', () => {
     expect(originClaim(undefined)).toBeNull();
     expect(originClaim([])).toEqual([]);
