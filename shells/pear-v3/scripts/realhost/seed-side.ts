@@ -84,6 +84,8 @@ import {
   RealhostRelay,
   addrFacts,
   DEFAULT_SEED_WAIT_MIN,
+  T4_PLAY_MS,
+  T4_STOP_MS,
   reverseBudgetMs,
   T3_DIAL_MS,
   T3_FILE_MS,
@@ -365,6 +367,8 @@ async function fetchFromRuntime(
 /** The v2 link's maker (`shells/pear-v2/proof/realhost.ts prepare`), in the background. */
 function startV2(): {
   result: Promise<Record<string, unknown>>;
+  exited(): boolean;
+  readonly whenExited: Promise<void>;
   stop(): Promise<void>;
 } {
   const script = join(PKG_DIR, '..', 'pear-v2', 'proof', 'realhost.ts');
@@ -373,12 +377,16 @@ function startV2(): {
     [script, 'prepare', '--work', join(WORK, 'v2')],
     { cwd: join(PKG_DIR, '..', '..'), stdio: ['pipe', 'pipe', 'inherit'] },
   );
+  let gone = false;
+  const isGone = (): boolean => gone;
   const exited = new Promise<void>((r) => {
-    child.once('exit', () => {
+    const finish = (): void => {
+      gone = true;
       r();
-    });
-    child.once('error', () => {
-      r();
+    };
+    child.once('exit', finish);
+    child.on('error', () => {
+      if (child.pid === undefined) finish();
     });
   });
   const result = new Promise<Record<string, unknown>>((r) => {
@@ -402,12 +410,13 @@ function startV2(): {
   });
   return {
     result,
+    exited: isGone,
+    whenExited: exited,
     stop: async () => {
-      if (child.exitCode !== null) return;
+      if (isGone()) return;
       child.stdin?.end();
       await Promise.race([exited, sleep(120_000)]);
-      // A no-op if it has exited meanwhile.
-      child.kill('SIGKILL');
+      if (!isGone()) child.kill('SIGKILL');
     },
   };
 }
@@ -447,9 +456,13 @@ async function seededBuild(
     touched = await pear.run(`${name}-touch-${String(attempt)}`, ['touch', '--json'], 180);
     if (touched.code !== 0) await sleep(10_000);
   }
-  const link = field(lastRecord(touched?.records ?? [], 'final'), 'link');
+  if (touched?.code !== 0 || !succeeded(touched.records))
+    throw new Error(
+      `pear touch: ${failureMessage(touched?.records ?? []) ?? tail(touched?.out ?? '', 6)}`,
+    );
+  const link = field(lastRecord(touched.records, 'final'), 'link');
   if (link === undefined || !/^pear:\/\/[a-z0-9]{52}$/.test(link))
-    throw new Error(`pear touch: no link: ${tail(touched?.out ?? '', 6)}`);
+    throw new Error(`pear touch: no link: ${tail(touched.out, 6)}`);
   say(`${name}: throwaway link ${link}`);
   const root: TrustRoot = {
     v: 1,
@@ -678,41 +691,60 @@ async function main(): Promise<number> {
     say(`tunnel ${tun.key} on the meeting topic; node nat ${JSON.stringify(natFacts(ctl))}`);
     summary['natX'] = natFacts(ctl);
 
-    // Test 4, by itself (`--only-t4`): its link and seeders only, for a playing machine that comes.
-    const runT4 = async (maker: ReturnType<typeof startV2>, deadline: number): Promise<void> => {
+    const playerCame = (): boolean => tun.stats.connections > 0 || rel.marks.includes('t4-ready');
+    // T4 has a preparation window and then keeps serving for a full v2 play attempt.
+    const runT4 = async (maker: ReturnType<typeof startV2>, prepBy: number): Promise<void> => {
       await closeLive();
       const made: Record<string, unknown> = await Promise.race([
         maker.result,
-        sleep(Math.max(0, deadline - Date.now())).then((): Record<string, unknown> => ({
+        sleep(Math.max(0, prepBy - Date.now())).then((): Record<string, unknown> => ({
           error: 'not ready in time',
         })),
       ]);
-      if (typeof made['verlink'] !== 'string' || typeof made['line'] !== 'object') {
-        summary['T4'] = { verdict: 'FAIL', problems: [`the v2 link: ${String(made['error'])}`] };
-        rel.state = { ...rel.state, t4: 'failed' };
-      } else {
+      const problems: string[] = [];
+      let rec: Record<string, unknown> | undefined;
+      if (maker.exited()) problems.push('the v2 maker exited before playback');
+      else if (Date.now() >= prepBy) problems.push('the v2 link: not ready in time');
+      else if (typeof made['verlink'] !== 'string' || typeof made['line'] !== 'object')
+        problems.push(`the v2 link: ${String(made['error'])}`);
+      else {
         const h4 = await startSeeder('honest-4', clip, false, order);
         live.honest = h4;
         const l4 = await startSeeder('liar-4', clip, true, order);
         live.liar = l4;
-        rel.info = { ...rel.info, v2: { line: made['line'], verlink: made['verlink'] } };
-        rel.state = { ...rel.state, t4: 'ready' };
-        say(`test 4: v2 link ${made['verlink']} seeded; two new seeders up`);
-        let beat4 = 0;
-        while (Date.now() < deadline && !rel.marks.includes('t4-done')) {
-          if (Date.now() - beat4 > 30_000) {
-            beat4 = Date.now();
-            say(
-              `test 4 waiting: honest ${String(h4.log.dialers.size)} dialer(s), ${String(h4.log.served.filter(complete).length)} files whole; liar ${String(l4.log.served.filter((x) => x.bad && complete(x)).length)} bad whole`,
-            );
+        if (maker.exited()) problems.push('the v2 maker exited before playback');
+        else if (Date.now() >= prepBy) problems.push('the v2 link: not ready in time');
+        if (problems.length === 0) {
+          rel.info = { ...rel.info, v2: { line: made['line'], verlink: made['verlink'] } };
+          rel.state = { ...rel.state, t4: 'ready' };
+          say(`test 4: v2 link ${made['verlink']} seeded; two new seeders up`);
+          let beat4 = 0;
+          const playback = { makerExitedEarly: false };
+          void maker.whenExited.then(() => {
+            playback.makerExitedEarly = !rel.marks.includes('t4-done');
+          });
+          // Allow link polling and metadata retries before the player's own deadline starts.
+          const playBy = Date.now() + T4_PLAY_MS + T4_STOP_MS + 90_000;
+          while (Date.now() < playBy && !rel.marks.includes('t4-done') && !maker.exited()) {
+            if (Date.now() - beat4 > 30_000) {
+              beat4 = Date.now();
+              say(
+                `test 4 waiting: honest ${String(h4.log.dialers.size)} dialer(s), ${String(h4.log.served.filter(complete).length)} files whole; liar ${String(l4.log.served.filter((x) => x.bad && complete(x)).length)} bad whole`,
+              );
+            }
+            await sleep(2000);
           }
-          await sleep(2000);
+          if (playback.makerExitedEarly) problems.push('the v2 maker exited during playback');
+          else if (!rel.marks.includes('t4-done'))
+            problems.push('no t4-done before the playback deadline');
+          rec = records(h4, l4);
+          problems.push(...(rec['problems'] as string[]));
         }
-        const rec = records(h4, l4);
-        const problems = rec['problems'] as string[];
-        summary['T4'] = { ...rec, verdict: problems.length === 0 ? 'PASS' : 'FAIL' };
       }
-      verdicts['T4'] = (summary['T4'] as { verdict: string }).verdict;
+      const verdict = problems.length === 0 ? 'PASS' : 'FAIL';
+      summary['T4'] = { ...rec, verdict, problems };
+      if (verdict === 'FAIL') rel.state = { ...rel.state, t4: 'failed' };
+      verdicts['T4'] = verdict;
       say(`test 4, X's records: ${JSON.stringify(summary['T4'])}`);
     };
     if (ONLY_T4) {
@@ -721,9 +753,8 @@ async function main(): Promise<number> {
       const maker = startV2();
       v2 = maker;
       const readyAt = Date.now();
-      const came = (): boolean => tun.stats.connections > 0 || rel.marks.includes('t4-ready');
-      while (!came() && Date.now() - readyAt < FIND_MS) await sleep(2000);
-      if (!came()) {
+      while (!playerCame() && Date.now() - readyAt < FIND_MS) await sleep(2000);
+      if (!playerCame()) {
         summary['T4'] = {
           verdict: 'FAIL',
           problems: [`no playing machine reached the relay in ${String(FIND_MS / 60_000)} min`],
@@ -761,7 +792,7 @@ async function main(): Promise<number> {
       appSha256: t1.appSha,
       addr,
       t2Requested: T2_VIDEO !== undefined,
-      reverseFiles: clip.segs + 1,
+      reverseFiles: clip.files.size,
       t4WaitMs: WAIT_MS,
     };
     const s = t1.seed;
@@ -828,7 +859,7 @@ async function main(): Promise<number> {
       // The app plays first; its beacon comes once it serves what it stored (every 60 s).
       if (appBeacon() !== undefined && playedAt !== 0 && Date.now() - playedAt > 20_000) break;
       // No playing machine came through the tunnel: do not hold this machine's runner for long.
-      if (tun.stats.connections === 0 && Date.now() - readyAt > FIND_MS) {
+      if (!playerCame() && Date.now() - readyAt > FIND_MS) {
         say(`no playing machine reached the tunnel in ${String(FIND_MS / 60_000)} min`);
         rel.state = { ...rel.state, t4: 'failed' };
         break;
@@ -866,7 +897,7 @@ async function main(): Promise<number> {
       const servedBefore = honest.log.served.length + liar.log.served.length;
       await sleep(5000);
       // Both sides count from the player's hold; older players do not send the mark.
-      const reverseBy = (rel.reverseStartedAt ?? Date.now()) + reverseBudgetMs(clip.segs + 1);
+      const reverseBy = (rel.reverseStartedAt ?? Date.now()) + reverseBudgetMs(clip.files.size);
       const reverse = await fetchFromRuntime(clip, b, reverseBy);
       const servedAfter = honest.log.served.length + liar.log.served.length - servedBefore;
       const remote = reverse['remote'] as AddrFacts | undefined;
@@ -890,7 +921,7 @@ async function main(): Promise<number> {
 
     // ---- test 4: shape (b), the same clip from two new seeders -------------------------------------
     // Nobody came through the tunnel: tests 3 and 4 have no one to run them, and nothing to wait for.
-    const nobody = tun.stats.connections === 0;
+    const nobody = !playerCame();
     if (v2 !== undefined && !nobody) await runT4(v2, deadline);
 
     // ---- the playing machine says when it is done (test 2 needs nothing here) ----------------------

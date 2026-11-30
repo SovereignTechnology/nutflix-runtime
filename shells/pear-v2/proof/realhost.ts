@@ -105,7 +105,11 @@ function runAsync(
       clearTimeout(timer);
       try {
         closeSync(fd);
-        done({ code, out: readFileSync(log, 'utf8'), timedOut: st.timedOut });
+        done({
+          code: st.timedOut ? null : code,
+          out: readFileSync(log, 'utf8'),
+          timedOut: st.timedOut,
+        });
       } catch (e) {
         reject(e instanceof Error ? e : new Error(String(e)));
       }
@@ -300,9 +304,12 @@ async function prepare(): Promise<number> {
       const found = src.findingPeers();
       void reader.flush().then(found, found);
       while (src.core.length < PEAR_V2.upstream.length) {
-        await src.core.update({ wait: true });
-        if (src.core.length < PEAR_V2.upstream.length) await sleep(3000);
+        step();
+        await Promise.race([src.core.update({ wait: true }), stopping]);
+        step();
+        if (src.core.length < PEAR_V2.upstream.length) await Promise.race([sleep(3000), stopping]);
       }
+      step();
       if (src.core.fork !== PEAR_V2.upstream.fork)
         throw new Error(`the source is on fork ${String(src.core.fork)}`);
       await dst.ready();

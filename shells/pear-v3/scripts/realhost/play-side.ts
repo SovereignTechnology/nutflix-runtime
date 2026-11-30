@@ -50,6 +50,8 @@ import { launch, stopLine, type LaunchResult } from '../smoke.ts';
 import {
   DEFAULT_SEED_WAIT_MIN,
   INFO_PATH,
+  T4_PLAY_MS,
+  T4_STOP_MS,
   MARK_PATH,
   PublicPear,
   RELAY_PORT,
@@ -86,8 +88,7 @@ const NONCE = arg('nonce');
 const WAIT_MS = minutesArg(arg('wait-min', '30'), 'wait-min');
 /** How long to wait for the seeding machine to answer (`--find-min`, 30). */
 const FIND_MS = minutesArg(arg('find-min', '30'), 'find-min');
-// Three touch attempts, packaging, build, stage, seed announcement and their shutdown graces
-// in seededBuild take at most 72 minutes. Allow some headroom for CLI download and polling.
+// Three touches, packaging, build, stage, seed announcement and shutdown graces.
 const LINK_MS = 80 * 60_000;
 /** A dry run on ONE machine (`guest.sh both`): the relay is already on this loopback, no tunnel. */
 const LOCAL = argv.includes('--local');
@@ -107,9 +108,15 @@ if (ONLY_T2 && !LOCAL) throw new Error('--only-t2 runs with --local (guest.sh bo
 const CLIP = { width: CLIP_WIDTH, height: CLIP_HEIGHT };
 
 /** GET `path` on the seeding machine's relay, through the tunnel: its JSON, or null. */
-function getJson<T>(path: string): Promise<T | null> {
+function getJson<T>(path: string, deadline?: number): Promise<T | null> {
   return new Promise((r) => {
-    const req = request({ host: '127.0.0.1', port: RELAY_PORT, path, timeout: 20_000 }, (res) => {
+    const budget = Math.min(20_000, (deadline ?? Infinity) - Date.now());
+    if (budget < 1) {
+      r(null);
+      return;
+    }
+    const signal = AbortSignal.timeout(budget);
+    const req = request({ host: '127.0.0.1', port: RELAY_PORT, path, signal }, (res) => {
       let body = '';
       res.on('data', (c: Buffer) => (body += c.toString('utf8')));
       res.on('end', () => {
@@ -130,10 +137,6 @@ function getJson<T>(path: string): Promise<T | null> {
     req.on('error', () => {
       r(null);
     });
-    req.on('timeout', () => {
-      req.destroy();
-      r(null);
-    });
     req.end();
   });
 }
@@ -146,7 +149,8 @@ interface Status {
 }
 
 /** The seeding machine's word, or null when it does not answer. */
-const status = (): Promise<Status | null> => getJson<Status>(STATUS_PATH);
+const status = (deadline?: number): Promise<Status | null> =>
+  getJson<Status>(STATUS_PATH, deadline);
 /** Tells the seeding machine where this one is. */
 const mark = async (word: string): Promise<void> => {
   await getJson<unknown>(`${MARK_PATH}${word}`);
@@ -162,8 +166,26 @@ interface Info {
   t2?: { link: string; appSha256: string; video: string };
   v2?: { line: { key: string; fork: number; length: number }; verlink: string };
 }
-const info = async (): Promise<Info | null> =>
-  (await getJson<{ info: Info | null }>(INFO_PATH))?.info ?? null;
+const info = async (deadline?: number): Promise<Info | null> =>
+  (await getJson<{ info: Info | null }>(INFO_PATH, deadline))?.info ?? null;
+
+async function waitForMetadata<K extends 't2' | 'v2'>(
+  key: K,
+  last: Status | null,
+  deadline: number,
+  failed: (s: Status) => boolean,
+): Promise<Info[K] | undefined> {
+  if (last !== null && failed(last)) return undefined;
+  // Read once after the final readiness probe, even if that probe crossed the deadline.
+  let value = (await info(Date.now() < deadline ? deadline : undefined))?.[key];
+  while (value === undefined && last?.done !== true && Date.now() < deadline) {
+    last = (await status(deadline)) ?? last;
+    if (last !== null && (last.done || failed(last))) break;
+    await sleep(Math.min(2000, Math.max(0, deadline - Date.now())));
+    value = (await info(deadline))?.[key];
+  }
+  return value;
+}
 
 /** Every ready field the sandbox decides, as the app printed it. */
 const sandboxFields = (r: LaunchResult): Record<string, unknown> => ({
@@ -202,26 +224,40 @@ async function playV2(v2: NonNullable<Info['v2']>, addr: string): Promise<Record
       }
     } else process.stdout.write(`${l}\n`);
   });
-  let timer: NodeJS.Timeout | undefined;
-  const result = await Promise.race([
-    new Promise<Record<string, unknown>>((r) => {
-      child.once('close', (code) => {
-        r({ error: `no summary (exit ${String(code)})` });
-      });
-      child.on('error', (e) => {
-        r({ error: `could not launch v2 play: ${e.message}` });
-      });
-    }),
-    new Promise<Record<string, unknown>>((r) => {
-      timer = setTimeout(() => {
-        child.kill('SIGTERM');
-        r({ error: 'no summary (timeout)' });
-      }, 45 * 60_000);
-    }),
-  ]).finally(() => {
-    clearTimeout(timer);
+  let timedOut = false;
+  let force: NodeJS.Timeout | undefined;
+  const result = await new Promise<string | undefined>((done) => {
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+      force = setTimeout(() => {
+        child.kill('SIGKILL');
+        child.stdout.destroy();
+        done('v2 play timed out');
+      }, T4_STOP_MS);
+    }, T4_PLAY_MS);
+    // Wait for close so the summary can still be read after exit or SIGTERM.
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      clearTimeout(force);
+      done(
+        timedOut
+          ? 'v2 play timed out'
+          : signal !== null
+            ? `v2 play was terminated by ${signal}`
+            : code !== 0
+              ? `v2 play exited with code ${String(code)}`
+              : undefined,
+      );
+    });
+    child.on('error', (e) => {
+      if (child.pid !== undefined) return;
+      clearTimeout(timer);
+      done(`could not launch v2 play: ${e.message}`);
+    });
   });
-  return got.summary ?? result;
+  if (result !== undefined) return { error: result, childSummary: got.summary };
+  return got.summary ?? { error: 'no v2 play summary (exit 0)' };
 }
 
 /** What test 4 must show, on this side: the v2 runtime, from the line, playing the clip. */
@@ -401,6 +437,7 @@ async function main(): Promise<number> {
       if (LOCAL) await mark('t4-ready');
     }
     if (!ONLY_T2 && !ONLY_T4 && got !== null) {
+      if (LOCAL && T4) await mark('t4-ready');
       const { link: LINK, appSha256: APP_SHA, addr, reverseFiles } = got;
       ADDR = addr;
       if (
@@ -571,7 +608,7 @@ async function main(): Promise<number> {
         s2 = (await status()) ?? s2;
       }
       // The seed runner starts its playback window once it publishes this link.
-      const t2 = (await info())?.t2;
+      const t2 = await waitForMetadata('t2', s2, prepBy ?? findBy, (s) => s.t2 === 'failed');
       try {
         if (t2 === undefined)
           throw new Error(`no test 2 link: the seeding machine says ${String(s2?.t2)}`);
@@ -659,14 +696,17 @@ async function main(): Promise<number> {
         s = (await status()) ?? s;
       }
       s = (await status()) ?? s;
-      const now = await info();
-      if (s?.t4 !== 'ready' || now?.v2 === undefined) {
+      const v2 =
+        s?.t4 === 'ready'
+          ? await waitForMetadata('v2', s, t4By, (current) => current.t4 === 'failed')
+          : undefined;
+      if (v2 === undefined) {
         summary['T4'] = {
           verdict: 'FAIL',
           problems: [`no v2 link: the seeding machine says ${String(s?.t4)}`],
         };
       } else {
-        const v = await playV2(now.v2, ADDR);
+        const v = await playV2(v2, ADDR);
         const problems = v2Problems(v);
         summary['T4'] = { verdict: problems.length === 0 ? 'PASS' : 'FAIL', problems, ...v };
       }

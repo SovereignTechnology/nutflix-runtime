@@ -39,6 +39,11 @@ export const MARK_PATH = '/realhost-mark/';
 const MARK_WORD = /^[a-z0-9-]{1,32}$/;
 
 export const DEFAULT_SEED_WAIT_MIN = '60';
+// v2: bootstrap (15 min), preflight (25 min), CDP attach (5 min), then page/worker/
+// manifest/video waits, CDP calls, measurement (6 s + a 500 ms pause and 10 s eval),
+// and cleanup. Those remaining phases and timeout graces take under 16 minutes.
+export const T4_PLAY_MS = 62 * 60_000;
+export const T4_STOP_MS = 150_000;
 export const T3_READY = 't3-ready';
 export const T3_DIAL_MS = 90_000;
 export const T3_FILE_MS = 120_000;
@@ -407,11 +412,20 @@ export class RealhostRelay {
 
   static async start(port: number, beaconEveryMs = 2_000): Promise<RealhostRelay> {
     const r = new RealhostRelay(beaconEveryMs);
-    await new Promise<void>((resolve, reject) => {
-      r.#http.once('error', reject);
-      r.#http.listen(port, '127.0.0.1', resolve);
-    });
-    return r;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        // ws forwards the HTTP server's error before any later HTTP listeners see it.
+        r.#wss.once('error', reject);
+        r.#http.listen(port, '127.0.0.1', () => {
+          r.#wss.off('error', reject);
+          resolve();
+        });
+      });
+      return r;
+    } catch (error) {
+      await r.close();
+      throw error;
+    }
   }
 
   store(...events: NostrEvent[]): void {
