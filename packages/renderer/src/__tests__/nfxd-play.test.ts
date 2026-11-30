@@ -36,7 +36,9 @@ import {
   type Rig,
 } from './support/nfx.js';
 
-const WORKER_ORIGIN = `http://127.0.0.1:41235/${'f'.repeat(32)}`;
+// Made at run time, like the worker's own token: no token, however fake, is committed.
+const WORKER_TOKEN = crypto.randomUUID().replaceAll('-', '');
+const WORKER_ORIGIN = `http://127.0.0.1:41235/${WORKER_TOKEN}`;
 /** What nfxd's beacon on the testnet names besides its origin (read by nobody here). */
 const NFXD_EXTRAS = [
   { t: 'iroh', node: 'a'.repeat(64), relay: '', addrs: [], tickets: {} },
@@ -403,7 +405,7 @@ describe('what a play measured, for the installed app’s play proof', () => {
       nfxP2pBytes: '-1',
       nfxPeers: '-1',
     });
-    expect(JSON.stringify(data(el))).not.toContain('f'.repeat(32));
+    expect(JSON.stringify(data(el))).not.toContain(WORKER_TOKEN);
     await session.close();
     expect(data(el)).toEqual({});
   });
