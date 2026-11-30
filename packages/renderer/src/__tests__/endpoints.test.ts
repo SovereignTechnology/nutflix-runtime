@@ -355,12 +355,32 @@ describe('what an origin serves (NFX-03 §4): a beacon narrows it, never widens 
       https('https://o.example/o/', ['720p']),
     ]);
     expect(httpsOrigins(video, [empty], T)).toMatchObject({ seeders: 1, reachable: 0 });
+    // Merged, the origin serves nothing, so the wider claim reaches nothing through it either.
     const other = beacon(new Key(), addr, [https('https://o.example/o')]);
     expect(httpsOrigins(video, [empty, other], T)).toMatchObject({
       origins: [{ url: 'https://o.example/o', renditions: [] }],
       seeders: 2,
-      reachable: 1,
+      reachable: 0,
     });
+  });
+
+  it('counts reach after every claim is merged: disjoint claims reach nothing, overlapping ones count each seeder', () => {
+    const disjoint = [
+      beacon(new Key(), addr, [https('https://o.example/o', ['360p'])]),
+      beacon(new Key(), addr, [https('https://o.example/o', ['720p'])]),
+    ];
+    expect(httpsOrigins(video, disjoint, T)).toMatchObject({ seeders: 2, reachable: 0 });
+    const overlapping = [
+      beacon(new Key(), addr, [https('https://o.example/o', ['360p', '720p'])]),
+      beacon(new Key(), addr, [https('https://o.example/o', ['720p'])]),
+    ];
+    expect(httpsOrigins(video, overlapping, T)).toMatchObject({ seeders: 2, reachable: 2 });
+    // A seeder with a second origin that still serves something stays reachable.
+    const mixed = [
+      ...disjoint,
+      beacon(new Key(), addr, [https('https://o.example/o'), https('https://p.example/o')]),
+    ];
+    expect(httpsOrigins(video, mixed, T)).toMatchObject({ seeders: 3, reachable: 1 });
   });
 
   it('originClaim: ids of at most 64 characters, each once, the first 32; narrowClaim intersects', () => {

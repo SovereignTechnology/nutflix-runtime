@@ -190,7 +190,8 @@ export function httpsOrigins(
 ): HttpsOrigins {
   const beacons = freeBeacons(video, events, now);
   const origins = new Map<string, { n: number; claim: string[] | null }>();
-  let reachable = 0;
+  // Each beacon's origins: whether it reaches anything is known only once every claim is in.
+  const perBeacon: string[][] = [];
   for (const b of beacons) {
     const own = new Map<string, string[] | null>();
     for (const e of b.content.endpoints) {
@@ -203,13 +204,20 @@ export function httpsOrigins(
       if (named !== undefined) own.set(o, narrowClaim(named, claim));
       else if (own.size < PER_BEACON) own.set(o, claim);
     }
-    if ([...own.values()].some((c) => c === null || c.length > 0)) reachable += 1;
+    perBeacon.push([...own.keys()]);
     for (const [o, claim] of own) {
       const c = origins.get(o);
       if (c === undefined) origins.set(o, { n: 1, claim });
       else origins.set(o, { n: c.n + 1, claim: narrowClaim(c.claim, claim) });
     }
   }
+  // A seeder reaches this client through an origin that, with every claim merged, still serves
+  // something: one left serving nothing counts for no seeder's reach, however wide its own claim.
+  const serves = (o: string): boolean => {
+    const claim = origins.get(o)?.claim;
+    return claim === null || (claim !== undefined && claim.length > 0);
+  };
+  const reachable = perBeacon.filter((os) => os.some(serves)).length;
   // `Array.prototype.sort` is stable: ties keep first-seen order.
   const ranked = [...origins].sort((x, y) => y[1].n - x[1].n);
   return {
