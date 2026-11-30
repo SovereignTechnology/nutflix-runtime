@@ -52,9 +52,10 @@ Wait for a shape (b) notice. When there is one, fetch it with any Nostr tool, ch
 signature verify and that its author is that key, and run exactly its `verlink`, taking the newest
 such event (kind 30071 is replaceable, so relays keep one per author and `d` tag). The query for
 shape (a)'s notices, for comparison, is `nak req -k 30071 -a <key> -t d=nutflix-runtime
-wss://relay.primal.net wss://relay.ditto.pub`, then `nak verify`. Because a relay keeps only the newest event per `d` tag, a shape (b) notice could not
-share `d = nutflix-runtime` with shape (a)'s without replacing it; its tag is the owner's decision,
-with the release line (ADR 0001 amendment, item 1).
+wss://relay.primal.net wss://relay.ditto.pub`, then `nak verify`. Because a relay keeps only the
+newest event per `d` tag, a shape (b) notice could not share `d = nutflix-runtime` with shape (a)'s
+without replacing it; its tag is the owner's decision, with the release line (ADR 0001 amendment,
+item 1).
 
 ## What it refuses to do
 
