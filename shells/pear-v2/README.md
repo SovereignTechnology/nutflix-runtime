@@ -46,13 +46,13 @@ which is expected to refuse this kind ([`docs/release.md`](../../docs/release.md
 and the notice carries `commit`, `x`, `files` and `size` as well, as nutflix-pear's release notices
 do ([`shells/pear-v3`'s README](../pear-v3/README.md#what-counts-as-a-notice) has the format).
 
-Before you run a link, fetch that event with any Nostr tool, check that its id and signature verify
-and that its author is that key (for example `nak req -k 30071 -a <key> -t d=nutflix-runtime
-wss://relay.primal.net wss://relay.ditto.pub`, then `nak verify`), and run exactly its `verlink`.
-Take the newest such event: kind 30071 is replaceable, so relays keep one per author and `d` tag.
-
-**No notice for a shape (b) build exists yet.** The notices this format describes name shape (a)'s
-Pear v3 builds. Because a relay keeps only the newest event per `d` tag, a shape (b) notice could not
+**No notice for a shape (b) build exists yet, so there is no shape (b) link to run.** The notices
+this format describes name shape (a)'s Pear v3 builds: never give their `verlink` to `pear run`.
+Wait for a shape (b) notice. When there is one, fetch it with any Nostr tool, check that its id and
+signature verify and that its author is that key, and run exactly its `verlink`, taking the newest
+such event (kind 30071 is replaceable, so relays keep one per author and `d` tag). The query for
+shape (a)'s notices, for comparison, is `nak req -k 30071 -a <key> -t d=nutflix-runtime
+wss://relay.primal.net wss://relay.ditto.pub`, then `nak verify`. Because a relay keeps only the newest event per `d` tag, a shape (b) notice could not
 share `d = nutflix-runtime` with shape (a)'s without replacing it; its tag is the owner's decision,
 with the release line (ADR 0001 amendment, item 1).
 
