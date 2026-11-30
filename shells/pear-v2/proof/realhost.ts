@@ -31,13 +31,17 @@ import { fileURLToPath } from 'node:url';
 
 import createTestnet from 'hyperdht/testnet.js';
 
-import { SETTINGS_KEY } from '../../../packages/renderer/src/settings/store.ts';
 import { PEAR_V2, isReleaseLine, type ReleaseLine } from '../src/shared/pins.ts';
 import { Cdp } from './cdp.ts';
 import { S1_DIR, platformRequire } from './platform-modules.ts';
 
 /** The network the app plays (`world.ts`'s `NS`). */
 const NS = 'nfx:testnet:1';
+/**
+ * The renderer's settings key (`packages/renderer/src/settings/store.ts`, whose own imports Node's
+ * type stripping cannot resolve; `pear-run.proof.ts` imports it under vitest).
+ */
+const SETTINGS_KEY = 'nutflix.runtime.settings.v1';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PKG = resolve(here, '..');
