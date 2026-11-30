@@ -318,6 +318,7 @@ async function main(): Promise<number> {
     const topic = topicOf(NONCE);
     let got: Info | null = null;
     let beat = 0;
+    let dead = 0;
     // `--only-t2`: nothing to wait for here; test 2 waits for its own link below.
     while (got === null && !ONLY_T2) {
       if (Date.now() > deadline) throw new Error('the seeding machine never named a seeded link');
@@ -338,7 +339,20 @@ async function main(): Promise<number> {
           await c.close();
         }
       }
-      if (tunnel !== undefined) got = await info();
+      if (tunnel !== undefined) {
+        got = await info();
+        // A seeding machine that went away before naming a link (a failed or restarted run with
+        // the same nonce): its tunnel answers nothing, so look for one on the topic again.
+        if (got === null && (await status()) === null) {
+          dead += 1;
+          if (dead >= 6) {
+            say('the tunnel answers nothing: looking on the topic again');
+            await tunnel.close().catch(() => undefined);
+            tunnel = undefined;
+            dead = 0;
+          }
+        } else dead = 0;
+      }
       if (got === null) {
         if (Date.now() - beat > 30_000) {
           beat = Date.now();

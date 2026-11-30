@@ -26,7 +26,6 @@
  * Only a test build bundles it: any other root's main gets `play-proof-off.ts` in its place
  * (`packaging/stage.ts`), and must not hold this module's own words (`PLAY_PROOF_WORDS`).
  */
-import { DEFAULT_STUN_SERVERS } from '../../../../packages/renderer/src/settings/defaults.ts';
 import type { PlayProof } from '../update/root.ts';
 import type { Fields } from './log.ts';
 import { APP_URL } from './schemes.ts';
@@ -37,6 +36,11 @@ export const SETTINGS_KEY = 'nutflix.runtime.settings.v1';
 export const NFX_NETWORK = 'nfx:testnet:1';
 /** A STUN address on loopback that nothing answers: WebRTC on, and no address leaves the machine. */
 export const UNANSWERED_STUN = '127.0.0.1:9';
+/**
+ * The renderer's default STUN servers (`DEFAULT_STUN_SERVERS`, `packages/renderer/src/settings/
+ * defaults.ts`; a test pins the two): main's bundle may not hold the renderer's sources.
+ */
+export const DEFAULT_STUN: readonly string[] = ['web.nutflix.xyz:3478'];
 
 /**
  * A play on public relays: only a test root on the public DHT may name them (`src/update/root.ts`,
@@ -51,7 +55,7 @@ export function isPublicPlay(play: PlayProof): boolean {
  * viewer's app has them (its peers are out there); for every other play, `UNANSWERED_STUN`.
  */
 export function stunFor(play: PlayProof): readonly string[] {
-  return isPublicPlay(play) ? [...DEFAULT_STUN_SERVERS] : [UNANSWERED_STUN];
+  return isPublicPlay(play) ? [...DEFAULT_STUN] : [UNANSWERED_STUN];
 }
 /** How long each play is watched once it plays, ms. */
 export const MEASURE_MS = 6_000;

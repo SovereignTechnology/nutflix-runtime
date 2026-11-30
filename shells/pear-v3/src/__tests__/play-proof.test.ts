@@ -22,6 +22,7 @@ import {
   OffLoopback,
   SAMPLE_CODE,
   SETTINGS_KEY,
+  DEFAULT_STUN,
   UNANSWERED_STUN,
   isOffLoopback,
   isPublicPlay,
@@ -74,6 +75,7 @@ describe('what the proof stores and opens', () => {
       relays: ['wss://relay.example.org', 'wss://relay.example.net'],
       video: PLAY.video,
     };
+    expect(DEFAULT_STUN).toEqual(DEFAULT_STUN_SERVERS);
     expect(isPublicPlay(live)).toBe(true);
     expect(isPublicPlay(PLAY)).toBe(false);
     const webrtc = parseStoredSettings(settingsFor(live, 'webrtc'));
