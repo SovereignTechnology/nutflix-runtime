@@ -25,7 +25,7 @@
  *              here with `pear run` (`shells/pear-v2/proof/realhost.ts play`), the same clip
  *
  *   node shells/pear-v3/scripts/realhost/play-side.ts --work <dir> --nonce <hex> [--wait-min 30]
- *        [--sandbox-off] [--no-t4] [--local --only-t2]
+ *        [--sandbox-off] [--no-t4] [--local --only-t2] [--only-t4]
  *
  * It finds the seeding machine's tunnel on the `--nonce` topic (`topicOf`), then reads the link and
  * the staged build's sha256 from that relay's `INFO_PATH`, waiting up to `--wait-min` for both. It
@@ -94,6 +94,9 @@ const SANDBOX_OFF = argv.includes('--sandbox-off');
 const T4 = !argv.includes('--no-t4');
 /** Test 2 alone, both sides on this machine (`guest.sh both --only-t2`): no test 1, 3 or 4. */
 const ONLY_T2 = argv.includes('--only-t2');
+/** Test 4 alone (`--only-t4`): no test 1, 2 or 3. */
+const ONLY_T4 = argv.includes('--only-t4');
+if (ONLY_T4 && !T4) throw new Error('--only-t4 and --no-t4 contradict');
 if (ONLY_T2 && !LOCAL) throw new Error('--only-t2 runs with --local (guest.sh both)');
 const CLIP = { width: CLIP_WIDTH, height: CLIP_HEIGHT };
 
@@ -370,7 +373,13 @@ async function main(): Promise<number> {
     }
     // `--only-t2`: test 2 alone (`guest.sh both`), with no link of test 1's to install.
     let ADDR = '';
-    if (!ONLY_T2 && got !== null) {
+    // `--only-t4`: no test 1 or 3; the seeding machine names the clip's address alone.
+    if (ONLY_T4 && got !== null) {
+      if (!/^38504:[0-9a-f]{64}:nfx:testnet:1:[a-z0-9-]{1,64}$/.test(got.addr))
+        throw new Error('the seeding machine named no address of the right shape');
+      ADDR = got.addr;
+    }
+    if (!ONLY_T2 && !ONLY_T4 && got !== null) {
       const { link: LINK, appSha256: APP_SHA, addr } = got;
       ADDR = addr;
       if (
@@ -638,7 +647,7 @@ async function main(): Promise<number> {
     process.stdout.write(`REALHOST_PLAY_SUMMARY ${JSON.stringify(summary)}\n`);
   }
   const failed = Object.values(verdicts).some((v) => v !== 'PASS');
-  const ran = verdicts[ONLY_T2 ? 'T2' : 'T1'] !== undefined;
+  const ran = verdicts[ONLY_T2 ? 'T2' : ONLY_T4 ? 'T4' : 'T1'] !== undefined;
   return summary['error'] === undefined && !failed && ran ? 0 : 1;
 }
 

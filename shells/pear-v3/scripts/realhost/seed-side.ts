@@ -28,7 +28,7 @@
  * 0 only when every test it ran passed on this side (`--no-t4`: test 4 is not run).
  *
  *   node shells/pear-v3/scripts/realhost/seed-side.ts --work <dir> --nonce <hex> [--wait-min 60]
- *        [--no-t4] [--t2-video <NFX address>] [--only-t2]
+ *        [--no-t4] [--t2-video <NFX address>] [--only-t2] [--only-t4]
  *
  * The playing machine finds this one by `--nonce` (`topicOf`): the tunnel is announced on that
  * topic from the start, and the relay's `INFO_PATH` names the link once it is seeded.
@@ -129,6 +129,9 @@ if (
 const T2_RELAYS: readonly string[] = [SCOPED_RELAY, ...DEFAULT_MESH_RELAYS];
 /** Test 2 alone (`guest.sh both --only-t2`): no clip, seeders, tunnel or tests 1, 3 and 4. */
 const ONLY_T2 = argv.includes('--only-t2');
+/** Test 4 alone (`--only-t4`): no test 1 build or link, and no test 3. */
+const ONLY_T4 = argv.includes('--only-t4');
+if (ONLY_T4 && !T4) throw new Error('--only-t4 and --no-t4 contradict');
 
 const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 const isMedia = (role: Role | undefined): boolean => role === 'init' || role === 'segment';
@@ -620,16 +623,78 @@ async function main(): Promise<number> {
       return summary['T2prep'] === undefined ? 0 : 1;
     }
 
-    // ---- the seeders and the tunnel, on the public DHT -----------------------------------------------
+    // ---- the tunnel and the seeders, on the public DHT -----------------------------------------------
+    ctl = await publicNode();
+    const tun = await tunnelServer(ctl, RELAY_PORT);
+    tunnel = tun;
+    stopAnnounce = announceLoop(ctl, topicOf(NONCE), tun.keyPair);
+    say(`tunnel ${tun.key} on the meeting topic; node nat ${JSON.stringify(natFacts(ctl))}`);
+    summary['natX'] = natFacts(ctl);
+
+    // Test 4, by itself (`--only-t4`): its link and seeders only, for a playing machine that comes.
+    const runT4 = async (maker: ReturnType<typeof startV2>, deadline: number): Promise<void> => {
+      await closeLive();
+      const made: Record<string, unknown> = await Promise.race([
+        maker.result,
+        sleep(Math.max(0, deadline - Date.now())).then((): Record<string, unknown> => ({
+          error: 'not ready in time',
+        })),
+      ]);
+      if (typeof made['verlink'] !== 'string' || typeof made['line'] !== 'object') {
+        summary['T4'] = { verdict: 'FAIL', problems: [`the v2 link: ${String(made['error'])}`] };
+        rel.state = { ...rel.state, t4: 'failed' };
+      } else {
+        const h4 = await startSeeder('honest-4', clip, false, order);
+        const l4 = await startSeeder('liar-4', clip, true, order);
+        live.honest = h4;
+        live.liar = l4;
+        rel.info = { ...rel.info, v2: { line: made['line'], verlink: made['verlink'] } };
+        rel.state = { ...rel.state, t4: 'ready' };
+        say(`test 4: v2 link ${made['verlink']} seeded; two new seeders up`);
+        let beat4 = 0;
+        while (Date.now() < deadline && !rel.marks.includes('t4-done')) {
+          if (Date.now() - beat4 > 30_000) {
+            beat4 = Date.now();
+            say(
+              `test 4 waiting: honest ${String(h4.log.dialers.size)} dialer(s), ${String(h4.log.served.filter(complete).length)} files whole; liar ${String(l4.log.served.filter((x) => x.bad && complete(x)).length)} bad whole`,
+            );
+          }
+          await sleep(2000);
+        }
+        const rec = records(h4, l4);
+        const problems = rec['problems'] as string[];
+        summary['T4'] = { ...rec, verdict: problems.length === 0 ? 'PASS' : 'FAIL' };
+      }
+      verdicts['T4'] = (summary['T4'] as { verdict: string }).verdict;
+      say(`test 4, X's records: ${JSON.stringify(summary['T4'])}`);
+    };
+    if (ONLY_T4) {
+      const deadline = Date.now() + WAIT_MS;
+      rel.info = { addr };
+      const maker = startV2();
+      v2 = maker;
+      const readyAt = Date.now();
+      const came = (): boolean => tun.stats.connections > 0;
+      while (!came() && Date.now() - readyAt < FIND_MS) await sleep(2000);
+      if (!came()) {
+        summary['T4'] = {
+          verdict: 'FAIL',
+          problems: [`no playing machine reached the tunnel in ${String(FIND_MS / 60_000)} min`],
+        };
+        verdicts['T4'] = 'FAIL';
+        rel.state = { ...rel.state, t4: 'failed' };
+      } else {
+        await runT4(maker, deadline);
+        while (Date.now() < deadline && !rel.marks.includes('finished')) await sleep(2000);
+      }
+      summary['marks'] = rel.marks;
+      return verdicts['T4'] === 'PASS' ? 0 : 1;
+    }
+
     const honest = await startSeeder('honest', clip, false, order);
     const liar = await startSeeder('liar', clip, true, order);
     live.honest = honest;
     live.liar = liar;
-    ctl = await publicNode();
-    tunnel = await tunnelServer(ctl, RELAY_PORT);
-    stopAnnounce = announceLoop(ctl, topicOf(NONCE), tunnel.keyPair);
-    say(`tunnel ${tunnel.key} on the meeting topic; node nat ${JSON.stringify(natFacts(ctl))}`);
-    summary['natX'] = natFacts(ctl);
 
     // ---- Pear and the links ---------------------------------------------------------------------
     const fetched = await fetchPear('linux-x64', join(WORK, 'tools'));
@@ -642,7 +707,7 @@ async function main(): Promise<number> {
     summary['verlink'] = t1.verlink;
     summary['appSha256'] = t1.appSha;
     process.stdout.write(`REALHOST_LINK ${t1.link}\n`);
-    process.stdout.write(`REALHOST_TUNNEL ${tunnel.key}\n`);
+    process.stdout.write(`REALHOST_TUNNEL ${tun.key}\n`);
     process.stdout.write(`REALHOST_APP_SHA256 ${t1.appSha}\n`);
     process.stdout.write('REALHOST_READY\n');
     rel.info = { link: t1.link, appSha256: t1.appSha, addr };
@@ -695,13 +760,13 @@ async function main(): Promise<number> {
       if (Date.now() - lastBeat > 20_000) {
         lastBeat = Date.now();
         say(
-          `waiting: tunnel ${String(tunnel.stats.connections)} conn; honest ${String(h.dialers.size)} dialer(s), ${String(h.served.filter(complete).length)} files whole, ${String(h.bytes)} B; liar ${String(liar.log.served.filter((x) => x.bad && complete(x)).length)} bad whole; beacons published ${String(rel.published.length)}; pear seed ${s.exited() ? 'EXITED' : 'up'}`,
+          `waiting: tunnel ${String(tun.stats.connections)} conn; honest ${String(h.dialers.size)} dialer(s), ${String(h.served.filter(complete).length)} files whole, ${String(h.bytes)} B; liar ${String(liar.log.served.filter((x) => x.bad && complete(x)).length)} bad whole; beacons published ${String(rel.published.length)}; pear seed ${s.exited() ? 'EXITED' : 'up'}`,
         );
       }
       // The app plays first; its beacon comes once it serves what it stored (every 60 s).
       if (appBeacon() !== undefined && playedAt !== 0 && Date.now() - playedAt > 20_000) break;
       // No playing machine came through the tunnel: do not hold this machine's runner for long.
-      if (tunnel.stats.connections === 0 && Date.now() - readyAt > FIND_MS) {
+      if (tun.stats.connections === 0 && Date.now() - readyAt > FIND_MS) {
         say(`no playing machine reached the tunnel in ${String(FIND_MS / 60_000)} min`);
         rel.state = { ...rel.state, t4: 'failed' };
         break;
@@ -710,7 +775,7 @@ async function main(): Promise<number> {
       if (rel.marks.includes('t1-failed') || rel.marks.includes('t1-ended')) break;
       await sleep(2000);
     }
-    summary['seederX'] = { ...records(honest, liar), tunnel: tunnel.stats };
+    summary['seederX'] = { ...records(honest, liar), tunnel: tun.stats };
     const t1Problems = seederProblems(honest.log, liar.log, clip.roles);
     verdicts['T1'] = t1Problems.length === 0 ? 'PASS' : 'FAIL';
     say(`test 1, X's records: ${verdicts['T1']} ${JSON.stringify(summary['seederX'])}`);
@@ -761,43 +826,8 @@ async function main(): Promise<number> {
 
     // ---- test 4: shape (b), the same clip from two new seeders -------------------------------------
     // Nobody came through the tunnel: tests 3 and 4 have no one to run them, and nothing to wait for.
-    const nobody = tunnel.stats.connections === 0;
-    if (v2 !== undefined && !nobody) {
-      await closeLive();
-      const made: Record<string, unknown> = await Promise.race([
-        v2.result,
-        sleep(Math.max(0, deadline - Date.now())).then((): Record<string, unknown> => ({
-          error: 'not ready in time',
-        })),
-      ]);
-      if (typeof made['verlink'] !== 'string' || typeof made['line'] !== 'object') {
-        summary['T4'] = { verdict: 'FAIL', problems: [`the v2 link: ${String(made['error'])}`] };
-        rel.state = { ...rel.state, t4: 'failed' };
-      } else {
-        const h4 = await startSeeder('honest-4', clip, false, order);
-        const l4 = await startSeeder('liar-4', clip, true, order);
-        live.honest = h4;
-        live.liar = l4;
-        rel.info = { ...rel.info, v2: { line: made['line'], verlink: made['verlink'] } };
-        rel.state = { ...rel.state, t4: 'ready' };
-        say(`test 4: v2 link ${made['verlink']} seeded; two new seeders up`);
-        let beat4 = 0;
-        while (Date.now() < deadline && !rel.marks.includes('t4-done')) {
-          if (Date.now() - beat4 > 30_000) {
-            beat4 = Date.now();
-            say(
-              `test 4 waiting: honest ${String(h4.log.dialers.size)} dialer(s), ${String(h4.log.served.filter(complete).length)} files whole; liar ${String(l4.log.served.filter((x) => x.bad && complete(x)).length)} bad whole`,
-            );
-          }
-          await sleep(2000);
-        }
-        const rec = records(h4, l4);
-        const problems = rec['problems'] as string[];
-        summary['T4'] = { ...rec, verdict: problems.length === 0 ? 'PASS' : 'FAIL' };
-      }
-      verdicts['T4'] = (summary['T4'] as { verdict: string }).verdict;
-      say(`test 4, X's records: ${JSON.stringify(summary['T4'])}`);
-    }
+    const nobody = tun.stats.connections === 0;
+    if (v2 !== undefined && !nobody) await runT4(v2, deadline);
 
     // ---- the playing machine says when it is done (test 2 needs nothing here) ----------------------
     while (!nobody && Date.now() < deadline && !rel.marks.includes('finished')) await sleep(2000);
