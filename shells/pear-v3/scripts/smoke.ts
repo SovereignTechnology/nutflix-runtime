@@ -372,14 +372,6 @@ export async function launch(
     detached: process.platform !== 'win32',
     ...(opts.env === undefined ? {} : { env: opts.env }),
   });
-  const exited = new Promise<number | null>((r) => {
-    child.once('exit', (code) => {
-      r(code);
-    });
-  });
-  child.once('error', (e) => {
-    keep('spawn', e.message);
-  });
   let buffer = '';
   // One object, not four `let`s: the handlers below assign it, the loop reads it.
   const st: {
@@ -410,6 +402,15 @@ export async function launch(
     updateSeen: false,
     collected: [],
   };
+  const exited = new Promise<number | null>((r) => {
+    child.once('exit', r);
+    child.on('error', (e) => {
+      keep('spawn', e.message);
+      if (child.pid !== undefined) return;
+      st.verdict = { ok: false, reason: `could not launch the app: ${e.message}` };
+      r(null);
+    });
+  });
   void exited.then((c) => {
     st.exited = true;
     st.exitCode = c;

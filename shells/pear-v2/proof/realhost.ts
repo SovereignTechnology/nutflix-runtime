@@ -54,10 +54,18 @@ const say = (line: string): void => {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const argv = process.argv.slice(2);
+const options = ['work', 'line', 'verlink', 'addr', 'relay'];
 const arg = (name: string): string => {
-  const i = argv.indexOf(`--${name}`);
-  const v = i === -1 ? undefined : argv[i + 1];
-  if (v === undefined) throw new Error(`--${name} is required`);
+  const flag = `--${name}`;
+  const i = argv.findIndex((a) => a === flag || a.startsWith(`${flag}=`));
+  const explicit = argv[i]?.startsWith(`${flag}=`) === true;
+  const v = i === -1 ? undefined : explicit ? argv[i]?.slice(flag.length + 1) : argv[i + 1];
+  if (
+    v === undefined ||
+    v === '' ||
+    (!explicit && options.some((o) => v === `--${o}` || v.startsWith(`--${o}=`)))
+  )
+    throw new Error(`--${name} is required`);
   return v;
 };
 
@@ -87,16 +95,20 @@ function runAsync(
   log: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<Ran> {
-  const fd = openSync(log, 'a');
+  const fd = openSync(log, 'w');
   const child = spawn(cmd, [...args], { env, stdio: ['ignore', fd, fd] });
-  return new Promise((done) => {
+  return new Promise((done, reject) => {
     const st = { timedOut: false, settled: false };
     const finish = (code: number | null): void => {
       if (st.settled) return;
       st.settled = true;
       clearTimeout(timer);
-      closeSync(fd);
-      done({ code, out: readFileSync(log, 'utf8'), timedOut: st.timedOut });
+      try {
+        closeSync(fd);
+        done({ code, out: readFileSync(log, 'utf8'), timedOut: st.timedOut });
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
     };
     const timer = setTimeout(() => {
       st.timedOut = true;
@@ -114,6 +126,14 @@ function runAsync(
     child.once('error', () => {
       finish(null);
     });
+  });
+}
+
+/** A failed spawn emits error without ever emitting exit. */
+function waitForSpawn(child: ChildProcess): Promise<void> {
+  return new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.once('spawn', resolve);
   });
 }
 
@@ -214,6 +234,7 @@ const pearBin = (pd: string): string => {
 // ---- prepare: the seeding machine ------------------------------------------------------------
 
 async function prepare(): Promise<number> {
+  const WORK = resolve(arg('work'));
   // Told to stop (SIGTERM, or stdin closed): honoured between steps, and while serving.
   const stopping = new Promise<void>((done) => {
     process.once('SIGTERM', done);
@@ -228,7 +249,6 @@ async function prepare(): Promise<number> {
     if (stop.asked) throw new Error('stopped before the link was seeded');
   };
   process.stdin.resume();
-  const WORK = resolve(arg('work'));
   mkdirSync(join(WORK, 'logs'), { recursive: true });
   const log = (n: string): string => join(WORK, 'logs', `v2-${n}.log`);
   const P = loadPlatform();
@@ -266,26 +286,34 @@ async function prepare(): Promise<number> {
     closers.push(() => srcStore.close());
     const src = new P.Hyperdrive(srcStore, P.id.decode(PEAR_V2.upstream.key));
     await src.ready();
-    const reader = new P.Hyperswarm();
-    reader.on('connection', (c) => srcStore.replicate(c));
-    reader.join(src.discoveryKey, { client: true, server: false });
-    const found = src.findingPeers();
-    void reader.flush().then(found, found);
-    while (src.core.length < PEAR_V2.upstream.length) {
-      await src.core.update({ wait: true });
-      if (src.core.length < PEAR_V2.upstream.length) await sleep(3000);
-    }
-    if (src.core.fork !== PEAR_V2.upstream.fork)
-      throw new Error(`the source is on fork ${String(src.core.fork)}`);
     const dstStore = new P.Corestore(join(WORK, 'line'));
     closers.push(() => dstStore.close());
     const dst = new P.Hyperdrive(dstStore);
-    await dst.ready();
-    const snap = src.checkout(PEAR_V2.upstream.length);
-    const m = snap.mirror(dst, { filter: keepArch, preload: false, prune: false });
-    await m.done();
-    await snap.close();
-    await reader.destroy();
+    const reader = new P.Hyperswarm();
+    let mirroredFiles: number;
+    try {
+      reader.on('connection', (c) => srcStore.replicate(c));
+      reader.join(src.discoveryKey, { client: true, server: false });
+      const found = src.findingPeers();
+      void reader.flush().then(found, found);
+      while (src.core.length < PEAR_V2.upstream.length) {
+        await src.core.update({ wait: true });
+        if (src.core.length < PEAR_V2.upstream.length) await sleep(3000);
+      }
+      if (src.core.fork !== PEAR_V2.upstream.fork)
+        throw new Error(`the source is on fork ${String(src.core.fork)}`);
+      await dst.ready();
+      const snap = src.checkout(PEAR_V2.upstream.length);
+      try {
+        const mirror = snap.mirror(dst, { filter: keepArch, preload: false, prune: false });
+        await mirror.done();
+        mirroredFiles = mirror.count.files;
+      } finally {
+        await snap.close();
+      }
+    } finally {
+      await reader.destroy();
+    }
     const pkg = await dst.get('/package.json');
     const version = (JSON.parse(Buffer.from(pkg ?? '{}').toString()) as { version?: string })
       .version;
@@ -310,7 +338,7 @@ async function prepare(): Promise<number> {
     closers.push(() => loc.destroy());
     await loc.join(dst.discoveryKey, { client: false, server: true }).flushed();
     say(
-      `throwaway line ${line.key} at ${String(line.fork)}.${String(line.length)}: ${String(m.count.files)} files, version ${version}, served on the public DHT`,
+      `throwaway line ${line.key} at ${String(line.fork)}.${String(line.length)}: ${String(mirroredFiles)} files, version ${version}, served on the public DHT`,
     );
 
     // 3. This machine's own platform, from that line, over the loopback DHT.
@@ -344,13 +372,23 @@ async function prepare(): Promise<number> {
     say(`app staged for the line: ${tailOf(staged.out, 1)}`);
     step();
     let link: string | undefined;
+    let touched: Ran | undefined;
     for (let attempt = 1; attempt <= 3 && link === undefined; attempt++) {
-      const touched = await runAsync(pear, ['touch', '--json'], 300, log('touch'), pearEnv());
+      touched = await runAsync(pear, ['touch', '--json'], 300, log('touch'), pearEnv());
       const l = record(touched.out, 'final')?.['link'];
-      if (typeof l === 'string' && /^pear:\/\/[a-z0-9]{52}$/.test(l)) link = l;
-      else await sleep(10_000);
+      if (
+        touched.code === 0 &&
+        !touched.timedOut &&
+        typeof l === 'string' &&
+        /^pear:\/\/[a-z0-9]{52}$/.test(l)
+      )
+        link = l;
+      else if (attempt < 3) await sleep(10_000);
     }
-    if (link === undefined) throw new Error('pear touch (v2) gave no link');
+    if (link === undefined)
+      throw new Error(
+        `pear touch (v2) gave no link (exit ${String(touched?.code)}, timed out: ${String(touched?.timedOut)}): ${tailOf(touched?.out ?? '', 6)}`,
+      );
     const stagedLink = await runAsync(
       pear,
       ['stage', '--json', link, app],
@@ -362,17 +400,25 @@ async function prepare(): Promise<number> {
     if (stagedLink.code !== 0 || typeof verlink !== 'string' || !verlink.startsWith('pear://'))
       throw new Error(`pear stage (v2): ${tailOf(stagedLink.out, 6)}`);
     const seedLog = log('seed');
-    const fd = openSync(seedLog, 'a');
+    const fd = openSync(seedLog, 'w');
     seed = spawn(pear, ['seed', '--json', link], { env: pearEnv(), stdio: ['ignore', fd, fd] });
+    const launched = waitForSpawn(seed);
     closeSync(fd);
+    await launched;
     // `pear seed` runs until stopped; it says when it is announced.
-    for (let i = 0; i < 120 && seed.exitCode === null; i++) {
-      if (/announced/i.test(readFileSync(seedLog, 'utf8'))) break;
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      step();
+      const out = readFileSync(seedLog, 'utf8');
+      if (seed.exitCode !== null || seed.signalCode !== null)
+        throw new Error(`pear seed (v2) exited: ${tailOf(out, 6)}`);
+      if (Date.now() >= deadline)
+        throw new Error(`pear seed (v2) did not announce in 120 s: ${tailOf(out, 6)}`);
+      if (/announced/i.test(out)) break;
       await sleep(1000);
     }
-    if (seed.exitCode !== null)
-      throw new Error(`pear seed (v2) exited: ${tailOf(readFileSync(seedLog, 'utf8'), 6)}`);
     say(`v2 app link ${link}, staged ${verlink}; pear seed up`);
+    step();
     process.stdout.write(`REALHOST_V2 ${JSON.stringify({ line, link, verlink })}\n`);
 
     // 5. Until told to stop.
@@ -393,7 +439,10 @@ async function prepare(): Promise<number> {
 // ---- play: the playing machine ---------------------------------------------------------------
 
 function parseLine(text: string): ReleaseLine {
-  const [key, fork, length] = text.split(':');
+  const fields = text.split(':');
+  const [key, fork, length] = fields;
+  if (fields.length !== 3 || fork?.trim() === '' || length?.trim() === '')
+    throw new Error('--line is <z32 key>:<fork>:<length>');
   const line = { key, fork: Number(fork), length: Number(length) };
   if (!isReleaseLine(line)) throw new Error('--line is <z32 key>:<fork>:<length>');
   return line;
@@ -480,7 +529,8 @@ async function play(): Promise<number> {
   const relay = arg('relay');
   if (!/^pear:\/\/\d+\.\d+\.[a-z0-9]{52}$/.test(verlink))
     throw new Error('--verlink is pear://f.l.key');
-  if (!/^ws:\/\/127\.0\.0\.1:\d{2,5}$/.test(relay))
+  const relayPort = Number(/^ws:\/\/127\.0\.0\.1:(\d+)$/.exec(relay)?.[1]);
+  if (!Number.isInteger(relayPort) || relayPort < 1 || relayPort > 65535)
     throw new Error('--relay is ws://127.0.0.1:<port>');
   mkdirSync(join(WORK, 'logs'), { recursive: true });
   const log = (n: string): string => join(WORK, 'logs', `v2-${n}.log`);
@@ -489,6 +539,22 @@ async function play(): Promise<number> {
   let pear: string | undefined;
   let app: ChildProcess | undefined;
   let cdp: Cdp | undefined;
+  const killApp = (): void => {
+    if (app?.pid === undefined) return;
+    try {
+      process.kill(-app.pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  };
+  const terminate = (): void => {
+    killApp();
+    process.exit(143);
+  };
+  const interrupt = (): void => {
+    killApp();
+    process.exit(130);
+  };
   try {
     // 1. The platform from the other machine's line, over the public DHT.
     const pd = join(WORK, 'pear');
@@ -533,8 +599,12 @@ async function play(): Promise<number> {
         detached: true,
       },
     );
-    closeSync(fd);
+    const launched = waitForSpawn(started);
     app = started;
+    process.once('SIGTERM', terminate);
+    process.once('SIGINT', interrupt);
+    closeSync(fd);
+    await launched;
     const c = await Cdp.attach(port, 300_000);
     cdp = c;
     await c.waitFor(`document.readyState === 'complete'`, 60_000, 'the page to load');
@@ -611,6 +681,7 @@ async function play(): Promise<number> {
       last = s;
       if (s.error !== 0 || s.ended) break;
     }
+    if (last.error !== 0) summary['error'] = `media error ${String(last.error)}`;
     const status = await c.eval<{ playSessions: number; listening: number } | null>(STATUS_EXPR);
     summary['play'] = {
       source: last.source,
@@ -634,15 +705,20 @@ async function play(): Promise<number> {
     say(`FAIL ${String(summary['error'])}`);
   } finally {
     if (cdp !== undefined) {
-      await cdp.eval<unknown>(`void Pear[Pear.constructor.UI].app.quit()`).catch(() => undefined);
-      cdp.close();
+      try {
+        await cdp.eval<unknown>(`void Pear[Pear.constructor.UI].app.quit()`);
+      } catch {
+        // Fall back to the process group below.
+      } finally {
+        cdp.close();
+      }
     }
     const pid = app?.pid;
     if (app !== undefined && pid !== undefined) {
       const a = app;
       const gone = await Promise.race([
         new Promise<boolean>((r) => {
-          if (a.exitCode !== null) r(true);
+          if (a.exitCode !== null || a.signalCode !== null) r(true);
           a.once('exit', () => {
             r(true);
           });
@@ -650,17 +726,19 @@ async function play(): Promise<number> {
         sleep(45_000).then(() => false),
       ]);
       summary['appQuit'] = gone ? 'exited' : 'killed';
-      if (!gone)
-        try {
-          process.kill(-pid, 'SIGKILL');
-        } catch {
-          // Already gone.
-        }
+      killApp();
+      app = undefined;
     }
     if (pear !== undefined) {
-      const sc = await runAsync(pear, ['sidecar', 'shutdown'], 60, log('sidecar-2'), pearEnv());
-      summary['sidecarShutdown'] = sc.code;
+      try {
+        const sc = await runAsync(pear, ['sidecar', 'shutdown'], 60, log('sidecar-2'), pearEnv());
+        summary['sidecarShutdown'] = sc.code;
+      } catch (e) {
+        summary['error'] ??= e instanceof Error ? e.message.slice(0, 800) : String(e);
+      }
     }
+    process.removeListener('SIGTERM', terminate);
+    process.removeListener('SIGINT', interrupt);
     process.stdout.write(`REALHOST_V2_PLAY ${JSON.stringify(summary)}\n`);
   }
   return summary['error'] === undefined ? 0 : 1;

@@ -28,8 +28,8 @@
  *        [--sandbox-off] [--no-t4] [--local --only-t2] [--only-t4]
  *
  * It finds the seeding machine's tunnel on the `--nonce` topic (`topicOf`), then reads the link and
- * the staged build's sha256 from that relay's `INFO_PATH`, waiting up to `--wait-min` for both. It
- * exits 0 only when every test it ran played.
+ * the staged build's sha256 from that relay's `INFO_PATH`. For test 1, discovery, build and playback
+ * have separate budgets. It exits 0 only when every test it ran played.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -81,8 +81,11 @@ const arg = (name: string, dflt?: string): string => {
 const WORK = resolve(arg('work'));
 const NONCE = arg('nonce');
 const WAIT_MS = minutesArg(arg('wait-min', '30'), 'wait-min');
-/** How long to wait for the seeding machine's link, within `--wait-min` (`--find-min`, 30). */
+/** How long to wait for the seeding machine to answer (`--find-min`, 30). */
 const FIND_MS = minutesArg(arg('find-min', '30'), 'find-min');
+// Three touch attempts, packaging, build, stage, seed announcement and their shutdown graces
+// in seededBuild take at most 72 minutes. Allow some headroom for CLI download and polling.
+const LINK_MS = 80 * 60_000;
 /** A dry run on ONE machine (`guest.sh both`): the relay is already on this loopback, no tunnel. */
 const LOCAL = argv.includes('--local');
 /**
@@ -193,19 +196,26 @@ async function playV2(v2: NonNullable<Info['v2']>, addr: string): Promise<Record
       }
     } else process.stdout.write(`${l}\n`);
   });
-  const code = await Promise.race([
-    new Promise<number | null>((r) => {
-      child.once('exit', r);
-      child.once('error', () => {
-        r(null);
+  let timer: NodeJS.Timeout | undefined;
+  const result = await Promise.race([
+    new Promise<Record<string, unknown>>((r) => {
+      child.once('exit', (code) => {
+        r({ error: `no summary (exit ${String(code)})` });
+      });
+      child.on('error', (e) => {
+        r({ error: `could not launch v2 play: ${e.message}` });
       });
     }),
-    sleep(45 * 60_000).then(() => {
-      child.kill('SIGTERM');
-      return 'timeout' as const;
+    new Promise<Record<string, unknown>>((r) => {
+      timer = setTimeout(() => {
+        child.kill('SIGTERM');
+        r({ error: 'no summary (timeout)' });
+      }, 45 * 60_000);
     }),
-  ]);
-  return got.summary ?? { error: `no summary (exit ${String(code)})` };
+  ]).finally(() => {
+    clearTimeout(timer);
+  });
+  return got.summary ?? result;
 }
 
 /** What test 4 must show, on this side: the v2 runtime, from the line, playing the clip. */
@@ -315,22 +325,24 @@ async function main(): Promise<number> {
   const node = await publicNode();
   summary['natY'] = natFacts(node);
   say(`this machine on the public DHT: ${JSON.stringify(summary['natY'])}`);
-  const deadline = Date.now() + WAIT_MS;
   // A seeding machine that never comes must not hold this machine's runner for long.
-  const findBy = Date.now() + FIND_MS;
+  const startedAt = Date.now();
+  const findBy = startedAt + (ONLY_T4 ? Math.min(FIND_MS, WAIT_MS) : FIND_MS);
   let tunnel: Awaited<ReturnType<typeof tunnelClient>> | undefined;
   try {
     // ---- the seeding machine: its tunnel on the topic, then its relay through it ------------------
     const t = Date.now();
     const topic = topicOf(NONCE);
     let got: Info | null = null;
+    let linkBy: number | undefined;
     let beat = 0;
     let dead = 0;
     // `--only-t2`: nothing to wait for here; test 2 waits for its own link below.
     while (got === null && !ONLY_T2) {
-      if (Date.now() > Math.min(deadline, findBy))
+      if (Date.now() > (linkBy ?? findBy))
         throw new Error('the seeding machine named no seeded link in time');
       if (LOCAL && (await status()) !== null) {
+        if (!ONLY_T4) linkBy ??= Date.now() + LINK_MS;
         got = await info();
       } else if (!LOCAL && tunnel === undefined) {
         const keys = await lookupTunnel(node, topic).catch(() => []);
@@ -340,6 +352,7 @@ async function main(): Promise<number> {
           const c = await tunnelClient(node, k, RELAY_PORT);
           if ((await status()) !== null) {
             tunnel = c;
+            if (!ONLY_T4) linkBy ??= Date.now() + LINK_MS;
             summary['tunnel'] = { key: k, foundMs: Date.now() - t };
             say(`tunnel up: ${JSON.stringify(summary['tunnel'])}`);
             break;
@@ -371,6 +384,7 @@ async function main(): Promise<number> {
         await sleep(5000);
       }
     }
+    const deadline = (ONLY_T4 ? startedAt : Date.now()) + WAIT_MS;
     // `--only-t2`: test 2 alone (`guest.sh both`), with no link of test 1's to install.
     let ADDR = '';
     // `--only-t4`: no test 1 or 3; the seeding machine names the clip's address alone.
@@ -520,13 +534,19 @@ async function main(): Promise<number> {
     }
 
     // ---- test 2: nfxd's live video, from what its beacons name (read only) ------------------------
-    let s2 = await status();
+    let s2 = ONLY_T4 ? null : await status();
     // Test 2 alone: the seeding side starts beside this one, and says soon that it makes a link.
-    while (ONLY_T2 && s2?.t2 === undefined && Date.now() < deadline) {
+    while (
+      !ONLY_T4 &&
+      ONLY_T2 &&
+      s2?.t2 === undefined &&
+      s2?.done !== true &&
+      Date.now() < deadline
+    ) {
       await sleep(5000);
       s2 = await status();
     }
-    if (s2?.t2 !== undefined) {
+    if (!ONLY_T4 && (ONLY_T2 || s2?.t2 !== undefined)) {
       let b2 = 0;
       while (Date.now() < deadline && s2?.t2 === 'preparing' && !s2.done) {
         if (Date.now() - b2 > 30_000) {
@@ -534,7 +554,7 @@ async function main(): Promise<number> {
           say("test 2: waiting for the seeding machine's second link");
         }
         await sleep(5000);
-        s2 = await status();
+        s2 = (await status()) ?? s2;
       }
       const t2 = (await info())?.t2;
       try {

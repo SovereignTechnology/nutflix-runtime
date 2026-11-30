@@ -236,6 +236,9 @@ describe('the trust root', () => {
       ['wss://relay.example.org', 'ws://127.0.0.1:7778'],
       ['ws://relay.example.org'],
       ['wss://relay.example.org/path'],
+      ['wss://relay.example.org:0'],
+      ['wss://relay.example.org:65536'],
+      ['wss://999.999.999.999:7443'],
       ['wss://user@relay.example.org'],
       ['https://relay.example.org'],
     ])

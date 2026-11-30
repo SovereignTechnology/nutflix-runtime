@@ -176,7 +176,13 @@ function parsePlay(x: unknown, publicDht: boolean): PlayProof {
   if (keys.length !== PLAY_KEYS.length || keys.some((k, i) => k !== PLAY_KEYS[i]))
     return refuse('play: wrong fields');
   const relays = stringList(p['relays'], 'play relays', MAX_RELAYS);
-  const allPublic = publicDht && relays.every((u) => RELEASE_RELAY.test(u));
+  const allPublic =
+    publicDht &&
+    relays.every((u) => {
+      if (!RELEASE_RELAY.test(u)) return false;
+      const url = URL.parse(u);
+      return url?.protocol === 'wss:' && url.port !== '0';
+    });
   if (!allPublic && relays.some((u) => !LOOPBACK_RELAY.test(u)))
     return refuse(
       publicDht

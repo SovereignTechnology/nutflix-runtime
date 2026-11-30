@@ -21,18 +21,24 @@ interface Reply {
 
 export class Cdp {
   readonly #ws: WebSocket;
-  readonly #waiting = new Map<number, (r: Reply) => void>();
+  readonly #waiting = new Map<number, (result: Reply | Error) => void>();
+  #failure: Error | undefined;
   #next = 1;
   /** Every protocol event since attaching (`Network.enable` and the like turn them on). */
   readonly events: { readonly method: string; readonly params: Record<string, unknown> }[] = [];
 
   private constructor(ws: WebSocket) {
     this.#ws = ws;
+    ws.onclose = () => {
+      this.#fail(new Error('the debugger socket closed'));
+    };
+    ws.onerror = () => {
+      this.#fail(new Error('the debugger socket failed'));
+    };
     ws.onmessage = (m: MessageEvent<string>) => {
       const d = JSON.parse(m.data) as Reply;
       if (d.id !== undefined) {
         this.#waiting.get(d.id)?.(d);
-        this.#waiting.delete(d.id);
       } else if (d.method !== undefined) {
         this.events.push({ method: d.method, params: d.params ?? {} });
       }
@@ -67,11 +73,33 @@ export class Cdp {
     throw new Error('the app page did not appear');
   }
 
+  #fail(error: Error): void {
+    this.#failure ??= error;
+    for (const finish of this.#waiting.values()) finish(error);
+  }
+
   send(method: string, params: Record<string, unknown> = {}): Promise<Reply> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      if (this.#failure !== undefined || this.#ws.readyState !== WebSocket.OPEN) {
+        reject(this.#failure ?? new Error('the debugger socket is not open'));
+        return;
+      }
       const id = this.#next++;
-      this.#waiting.set(id, resolve);
-      this.#ws.send(JSON.stringify({ id, method, params }));
+      const finish = (result: Reply | Error): void => {
+        clearTimeout(timer);
+        this.#waiting.delete(id);
+        if (result instanceof Error) reject(result);
+        else resolve(result);
+      };
+      const timer = setTimeout(() => {
+        finish(new Error(`the debugger did not reply to ${method}`));
+      }, 10_000);
+      this.#waiting.set(id, finish);
+      try {
+        this.#ws.send(JSON.stringify({ id, method, params }));
+      } catch (e) {
+        finish(e instanceof Error ? e : new Error(String(e)));
+      }
     });
   }
 
@@ -125,6 +153,7 @@ export class Cdp {
   }
 
   close(): void {
+    this.#fail(new Error('the debugger socket closed'));
     this.#ws.close();
   }
 }

@@ -112,13 +112,23 @@ export function natFacts(node: DHT): Record<string, unknown> {
 
 export async function publicNode(): Promise<DHT> {
   const node = new DHT();
-  await Promise.race([
-    node.fullyBootstrapped(),
-    sleep(90_000).then(() => {
-      throw new Error('no public DHT bootstrap in 90 s (no UDP egress?)');
-    }),
-  ]);
-  return node;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      node.fullyBootstrapped(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('no public DHT bootstrap in 90 s (no UDP egress?)'));
+        }, 90_000);
+      }),
+    ]).finally(() => {
+      clearTimeout(timer);
+    });
+    return node;
+  } catch (e) {
+    await node.destroy().catch(() => undefined);
+    throw e;
+  }
 }
 
 // ---- the tunnel: one loopback TCP port, carried over HyperDHT -----------------------------------
@@ -372,6 +382,9 @@ export class RealhostRelay {
     });
     this.#wss = new WebSocketServer({ server: this.#http });
     this.#wss.on('connection', (ws) => {
+      ws.on('error', () => {
+        ws.terminate();
+      });
       ws.on('message', (data, isBinary) => {
         if (!isBinary) this.#onMessage(ws, (data as Buffer).toString('utf8'));
       });
@@ -418,6 +431,7 @@ export class RealhostRelay {
         this.#send(ws, ['CLOSED', a, 'invalid: a filter of the wrong shape']);
         return;
       }
+      for (const s of this.#subs) if (s.ws === ws && s.id === a) this.#drop(s);
       this.reqs.push(filters);
       for (const f of filters) {
         const hits = this.#stored
@@ -546,15 +560,14 @@ export class PublicPear {
     const child = spawn(this.bin, [...args], { env: this.env, stdio: ['ignore', fd, fd] });
     const st = { done: false };
     const exited = new Promise<void>((resolve) => {
-      child.once('exit', () => {
+      const finish = (): void => {
+        if (st.done) return;
         st.done = true;
         closeSync(fd);
         resolve();
-      });
-      child.once('error', () => {
-        st.done = true;
-        resolve();
-      });
+      };
+      child.once('exit', finish);
+      child.on('error', finish);
     });
     return {
       read: () => readFileSync(logFile, 'utf8'),

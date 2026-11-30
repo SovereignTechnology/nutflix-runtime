@@ -221,9 +221,18 @@ function runNode(args: readonly string[], cwd: string): Promise<number | null> {
       cwd,
       stdio: ['ignore', 'inherit', 'inherit'],
     });
-    child.once('exit', resolveRun);
-    child.once('error', () => {
-      resolveRun(null);
+    const finish = (code: number | null): void => {
+      clearTimeout(timer);
+      resolveRun(code);
+    };
+    const timer = setTimeout(() => {
+      say('package.ts test-build timed out after 900 s');
+      child.kill('SIGKILL');
+      finish(null);
+    }, 900_000);
+    child.once('exit', finish);
+    child.on('error', () => {
+      finish(null);
     });
   });
 }
@@ -402,7 +411,16 @@ interface Seeded {
  * notices could only come from this machine's relay), `package.ts test-build` of linux-x64, then
  * `pear build`, `pear stage` and `pear seed` on the public DHT. Each `name` has its own directory.
  */
-async function seededBuild(pear: PublicPear, name: string, play: PlayProof): Promise<Seeded> {
+async function seededBuild(
+  pear: PublicPear,
+  name: string,
+  play: PlayProof,
+  registerSeed: (seed: Seeded['seed']) => void,
+  stopping = (): boolean => false,
+): Promise<Seeded> {
+  const step = (): void => {
+    if (stopping()) throw new Error(`${name}: preparation stopped`);
+  };
   const dir = join(WORK, name);
   mkdirSync(dir, { recursive: true });
   let touched: Awaited<ReturnType<PublicPear['run']>> | undefined;
@@ -411,6 +429,7 @@ async function seededBuild(pear: PublicPear, name: string, play: PlayProof): Pro
     attempt <= 3 && !(touched?.code === 0 && succeeded(touched.records));
     attempt++
   ) {
+    step();
     touched = await pear.run(`${name}-touch-${String(attempt)}`, ['touch', '--json'], 180);
     if (touched.code !== 0) await sleep(10_000);
   }
@@ -435,6 +454,7 @@ async function seededBuild(pear: PublicPear, name: string, play: PlayProof): Pro
   ).version;
   const version = base.replace(/\.(\d+)$/, (_m, n: string) => `.${String(Number(n) + 1)}`);
   const out = join(dir, 'out');
+  step();
   const code = await runNode(
     [
       join(PKG_DIR, 'scripts', 'package.ts'),
@@ -462,6 +482,7 @@ async function seededBuild(pear: PublicPear, name: string, play: PlayProof): Pro
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, 'package.json'), deploymentPackageJson({ version }));
   const deploy = join(dir, 'deployment');
+  step();
   const built = await pear.run(
     `${name}-build`,
     [
@@ -478,14 +499,18 @@ async function seededBuild(pear: PublicPear, name: string, play: PlayProof): Pro
   );
   if (built.code !== 0 || !succeeded(built.records))
     throw new Error(`pear build: ${failureMessage(built.records) ?? tail(built.out, 6)}`);
+  step();
   const staged = await pear.run(`${name}-stage`, ['stage', '--json', link, deploy], 1500);
   if (staged.code !== 0 || !succeeded(staged.records))
     throw new Error(`pear stage: ${failureMessage(staged.records) ?? tail(staged.out, 6)}`);
   const verlink = field(lastRecord(staged.records, 'addendum'), 'verlink');
   say(`${name}: staged ${String(verlink)}`);
+  step();
   const seed = pear.start(`${name}-seed`, ['seed', '--no-tty', '--json', link]);
+  registerSeed(seed);
   const until = Date.now() + 300_000;
   while (lastRecord(parseRecords(seed.read()), 'announced') === undefined) {
+    step();
     if (seed.exited()) throw new Error(`pear seed exited: ${tail(seed.read(), 6)}`);
     if (Date.now() > until) {
       await seed.stop();
@@ -512,7 +537,11 @@ async function main(): Promise<number> {
   let ctl: DHT | undefined;
   let stopAnnounce: (() => void) | undefined;
   const seeds: ReturnType<PublicPear['start']>[] = [];
+  const registerSeed = (seed: Seeded['seed']): void => {
+    seeds.push(seed);
+  };
   let t2Prep: Promise<void> | undefined;
+  let stopping = false;
   let pear: PublicPear | undefined;
   let v2: ReturnType<typeof startV2> | undefined;
   const verdicts: Record<string, string> = {};
@@ -606,8 +635,12 @@ async function main(): Promise<number> {
       const p = new PublicPear(fetched.bin, join(WORK, 'pear-home'), join(WORK, 'logs'));
       pear = p;
       try {
-        const t2 = await seededBuild(p, 't2', { relays: [...T2_RELAYS], video: T2_VIDEO });
-        seeds.push(t2.seed);
+        const t2 = await seededBuild(
+          p,
+          't2',
+          { relays: [...T2_RELAYS], video: T2_VIDEO },
+          registerSeed,
+        );
         rel.info = { t2: { link: t2.link, appSha256: t2.appSha, video: T2_VIDEO } };
         rel.state = { ...rel.state, t2: 'ready' };
         say(`test 2: link ${t2.link} seeded (its play: ${T2_VIDEO})`);
@@ -645,8 +678,8 @@ async function main(): Promise<number> {
         rel.state = { ...rel.state, t4: 'failed' };
       } else {
         const h4 = await startSeeder('honest-4', clip, false, order);
-        const l4 = await startSeeder('liar-4', clip, true, order);
         live.honest = h4;
+        const l4 = await startSeeder('liar-4', clip, true, order);
         live.liar = l4;
         rel.info = { ...rel.info, v2: { line: made['line'], verlink: made['verlink'] } };
         rel.state = { ...rel.state, t4: 'ready' };
@@ -692,8 +725,8 @@ async function main(): Promise<number> {
     }
 
     const honest = await startSeeder('honest', clip, false, order);
-    const liar = await startSeeder('liar', clip, true, order);
     live.honest = honest;
+    const liar = await startSeeder('liar', clip, true, order);
     live.liar = liar;
 
     // ---- Pear and the links ---------------------------------------------------------------------
@@ -701,8 +734,7 @@ async function main(): Promise<number> {
     say(`pear CLI ${fetched.asset} sha256 ${fetched.sha256} (pinned, checked)`);
     const p = new PublicPear(fetched.bin, join(WORK, 'pear-home'), join(WORK, 'logs'));
     pear = p;
-    const t1 = await seededBuild(p, 't1', { relays: [RELAY_URL], video: addr });
-    seeds.push(t1.seed);
+    const t1 = await seededBuild(p, 't1', { relays: [RELAY_URL], video: addr }, registerSeed);
     summary['link'] = t1.link;
     summary['verlink'] = t1.verlink;
     summary['appSha256'] = t1.appSha;
@@ -717,14 +749,23 @@ async function main(): Promise<number> {
     // network's own public relays (a root on the public DHT may name them, `src/update/root.ts`).
     if (T2_VIDEO !== undefined) {
       rel.state = { ...rel.state, t2: 'preparing' };
-      t2Prep = seededBuild(p, 't2', { relays: [...T2_RELAYS], video: T2_VIDEO }).then(
+      t2Prep = seededBuild(
+        p,
+        't2',
+        { relays: [...T2_RELAYS], video: T2_VIDEO },
+        registerSeed,
+        () => stopping,
+      ).then(
         (t2) => {
-          seeds.push(t2.seed);
+          if (stopping) return;
+          verdicts['T2-link'] = 'PASS';
           rel.info = { ...rel.info, t2: { link: t2.link, appSha256: t2.appSha, video: T2_VIDEO } };
           rel.state = { ...rel.state, t2: 'ready' };
           say(`test 2: link ${t2.link} seeded (its play: ${T2_VIDEO})`);
         },
         (e: unknown) => {
+          if (stopping) return;
+          verdicts['T2-link'] = 'FAIL';
           summary['T2prep'] = e instanceof Error ? e.message.slice(0, 600) : String(e);
           rel.state = { ...rel.state, t2: 'failed' };
           say(`test 2: no link: ${String(summary['T2prep'])}`);
@@ -836,14 +877,20 @@ async function main(): Promise<number> {
     summary['error'] = e instanceof Error ? (e.stack ?? e.message) : String(e);
     say(`FAIL ${String(summary['error'])}`);
   } finally {
+    stopping = true;
+    if (!ONLY_T2 && !ONLY_T4 && T2_VIDEO !== undefined && verdicts['T2-link'] === undefined) {
+      verdicts['T2-link'] = 'FAIL';
+      summary['T2prep'] = 'link was not ready at shutdown';
+      if (relay !== undefined) relay.state = { ...relay.state, t2: 'failed' };
+    }
     if (relay !== undefined) {
       relay.done = true;
       say('done: telling the playing machine (status), 90 s');
       await sleep(90_000);
     }
     await v2?.stop();
-    // Test 2's link may still be on its way: its seed is stopped with the others.
-    if (t2Prep !== undefined) await Promise.race([t2Prep, sleep(600_000)]);
+    // In-flight preparation checks stopping before the next step and cannot start another seed.
+    await t2Prep;
     for (const x of seeds) await x.stop();
     if (pear !== undefined) {
       const sc = await pear.run('sidecar-shutdown', ['sidecar', 'shutdown'], 90);
@@ -858,7 +905,12 @@ async function main(): Promise<number> {
     process.stdout.write(`REALHOST_SEED_SUMMARY ${JSON.stringify(summary)}\n`);
   }
   const failed = Object.values(verdicts).some((v) => v !== 'PASS');
-  return summary['error'] === undefined && !failed && verdicts['T1'] !== undefined ? 0 : 1;
+  return summary['error'] === undefined &&
+    !failed &&
+    verdicts['T1'] === 'PASS' &&
+    verdicts['T3'] === 'PASS'
+    ? 0
+    : 1;
 }
 
 process.exitCode = await main();

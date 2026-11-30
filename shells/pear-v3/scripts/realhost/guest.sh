@@ -22,7 +22,17 @@ beat() { while sleep 30; do echo "[guest] $(date -u +%H:%M:%S) still working"; d
 beat &
 BEAT=$!
 WD=''
-trap 'kill $BEAT $WD 2>/dev/null || true; rm -rf "$LOGS"' EXIT
+cleanup() {
+  kill "$BEAT" 2>/dev/null || true
+  if [ -n "$WD" ]; then
+    if [ ! -e "$LOGS/canceling" ]; then
+      kill "$WD" 2>/dev/null || true
+    fi
+    wait "$WD" 2>/dev/null || true
+  fi
+  rm -rf "$LOGS"
+}
+trap cleanup EXIT
 
 echo "[guest] $(uname -srm); $(. /etc/os-release && echo "$PRETTY_NAME"); node $(node --version); $(nproc) cpus"
 apt-get update -qq >/dev/null
@@ -63,10 +73,16 @@ rc=${PIPESTATUS[0]}
 set -e
 if [ "$rc" != 0 ]; then
   echo "[guest] tsc -b: exit $rc"
-  grep -A3 "error TS" "$LOGS/build.log" | head -80
-  # The harness runs on Node's type stripping: its own type errors are reported, not fatal, outside
-  # `check`. Any other error is.
-  if [ "$side" = check ] || grep "error TS" "$LOGS/build.log" | grep -qvE "scripts/realhost/|proof/realhost.ts"; then exit 1; fi
+  # The harness runs on Node's type stripping: its own type errors are reported, not fatal,
+  # outside check. Scan to EOF even when only the first 80 diagnostics are printed.
+  if ! awk -v side="$side" '
+    /error TS[0-9]+:/ {
+      if (++diagnostics <= 80) print
+      if ($0 !~ /^(\.\/)?shells\/(pear-v3\/scripts\/realhost\/[^(:]+|pear-v2\/proof\/realhost\.ts)\([0-9]+,[0-9]+\): error TS[0-9]+:/)
+        other = 1
+    }
+    END { exit (side == "check" || !diagnostics || other) }
+  ' "$LOGS/build.log"; then exit 1; fi
 fi
 echo "[guest] built; memory available $(free -m | awk '/^Mem:/ {print $7}') MiB"
 
@@ -84,28 +100,34 @@ appimage_runtime() {
 # when the job is cancelled: GitLab's word (the job's own token reads its status, and is refused
 # once the job has ended) or a cancel file. Nothing of the answer but the status is kept.
 watchdog() {
-  local pgid=$1 cancel=${REALHOST_CANCEL_FILE:-/tmp/realhost-cancel} seen='' code st why
+  local pgid=$1 cancel=${REALHOST_CANCEL_FILE:-/tmp/realhost-cancel} seen='' code st why i
   while kill -0 -- "-$pgid" 2>/dev/null; do
     sleep 30
     why=
     if [ -e "$cancel" ]; then
       why="a cancel file"
     elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ]; then
-      st=$(curl -sS --max-time 10 -o "$LOGS/job.json" -w '%{http_code}' --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/job" 2>/dev/null) || st=
-      code=$st
-      st=$(grep -o '"status":"[a-z_]*"' "$LOGS/job.json" 2>/dev/null | head -1)
       rm -f "$LOGS/job.json"
-      if [ "$code" = 200 ]; then
-        seen=1
-        case "$st" in *canceling* | *canceled*) why="GitLab cancelled the job" ;; esac
-      elif [ -n "$seen" ] && { [ "$code" = 401 ] || [ "$code" = 403 ]; }; then
+      code=$(curl -sS --max-time 10 -o "$LOGS/job.json" -w '%{http_code}' --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/job" 2>/dev/null) || code=
+      if [ -n "$seen" ] && { [ "$code" = 401 ] || [ "$code" = 403 ]; }; then
         why="GitLab ended the job (its token is refused)"
+      elif [ "$code" = 200 ]; then
+        seen=1
+        st=$(awk 'match($0, /"status"[[:space:]]*:[[:space:]]*"[a-z_]+"/) {
+          print substr($0, RSTART, RLENGTH); exit
+        }' "$LOGS/job.json" 2>/dev/null) || st=
+        case "$st" in *\"canceling\" | *\"canceled\") why="GitLab cancelled the job" ;; esac
       fi
+      rm -f "$LOGS/job.json"
     fi
     if [ -n "$why" ]; then
       echo "[guest] $(date -u +%H:%M:%S) $why: stopping this side"
-      kill -TERM -- "-$pgid" 2>/dev/null || true
-      sleep 15
+      : > "$LOGS/canceling"
+      kill -TERM -- "-$pgid" 2>/dev/null || return 0
+      for ((i = 0; i < 15; i++)); do
+        kill -0 -- "-$pgid" 2>/dev/null || return 0
+        sleep 1
+      done
       kill -KILL -- "-$pgid" 2>/dev/null || true
       return 0
     fi
