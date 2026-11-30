@@ -83,6 +83,10 @@ import {
   RELAY_URL,
   RealhostRelay,
   addrFacts,
+  DEFAULT_SEED_WAIT_MIN,
+  reverseBudgetMs,
+  T3_DIAL_MS,
+  T3_FILE_MS,
   fetchPear,
   field,
   hex,
@@ -110,7 +114,7 @@ const arg = (name: string, dflt?: string): string => {
   return v;
 };
 const WORK = resolve(arg('work'));
-const WAIT_MS = minutesArg(arg('wait-min', '60'), 'wait-min');
+const WAIT_MS = minutesArg(arg('wait-min', DEFAULT_SEED_WAIT_MIN), 'wait-min');
 /** How long to wait for the playing machine to reach the tunnel, within `--wait-min` (30). */
 const FIND_MS = minutesArg(arg('find-min', '30'), 'find-min');
 const NONCE = arg('nonce');
@@ -198,6 +202,9 @@ async function startSeeder(
       const raw = (c.socket as unknown as { rawStream?: { remoteHost?: string } }).rawStream;
       remotes.set(hex(c.remotePublicKey), addrFacts(raw?.remoteHost));
     },
+  }).catch(async (e: unknown) => {
+    await node.destroy().catch(() => undefined);
+    throw e;
   });
   say(`${name} seeder up: peer ${hex(keyPair.publicKey)}; nat ${JSON.stringify(natFacts(node))}`);
   return {
@@ -267,7 +274,12 @@ function appBeaconOf(e: NostrEvent, clip: Clip, creator: string): AppBeacon | st
 }
 
 /** The reverse direction: a fresh fetcher, the whole clip, from the one endpoint `b` names. */
-async function fetchFromRuntime(clip: Clip, b: AppBeacon): Promise<Record<string, unknown>> {
+async function fetchFromRuntime(
+  clip: Clip,
+  b: AppBeacon,
+  deadline: number,
+): Promise<Record<string, unknown>> {
+  if (Date.now() >= deadline) return { ok: false, why: 'reverse fetch deadline expired' };
   const addr = VideoAddr.parse(clip.video);
   if (!addr.ok) return { ok: false, why: 'the clip address' };
   const node = await publicNode();
@@ -277,7 +289,7 @@ async function fetchFromRuntime(clip: Clip, b: AppBeacon): Promise<Record<string
   const dialed = await dialNfx(node, Buffer.from(b.peer, 'hex'), {
     keyPair,
     crypto: nodeCrypto,
-    timeoutMs: 90_000,
+    timeoutMs: Math.min(T3_DIAL_MS, Math.max(1, deadline - Date.now())),
   });
   if (!dialed.ok) {
     await node.destroy();
@@ -297,12 +309,14 @@ async function fetchFromRuntime(clip: Clip, b: AppBeacon): Promise<Record<string
     return { ok: false, why: 'nfx/files/1 would not open', dialMs, remote };
   }
   const grab = async (sha: string, size: number, exact: boolean): Promise<Uint8Array | string> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return 'reverse fetch deadline expired';
     const chunks: Uint8Array[] = [];
     const r = await files.fetch({
       sha,
       size,
       exact,
-      timeoutMs: 120_000,
+      timeoutMs: Math.min(T3_FILE_MS, remaining),
       sink: { write: (c) => void chunks.push(new Uint8Array(c)) },
     });
     if (!r.ok) return r.reason;
@@ -703,16 +717,16 @@ async function main(): Promise<number> {
     };
     if (ONLY_T4) {
       const deadline = Date.now() + WAIT_MS;
-      rel.info = { addr };
+      rel.info = { addr, t4WaitMs: WAIT_MS };
       const maker = startV2();
       v2 = maker;
       const readyAt = Date.now();
-      const came = (): boolean => tun.stats.connections > 0;
+      const came = (): boolean => tun.stats.connections > 0 || rel.marks.includes('t4-ready');
       while (!came() && Date.now() - readyAt < FIND_MS) await sleep(2000);
       if (!came()) {
         summary['T4'] = {
           verdict: 'FAIL',
-          problems: [`no playing machine reached the tunnel in ${String(FIND_MS / 60_000)} min`],
+          problems: [`no playing machine reached the relay in ${String(FIND_MS / 60_000)} min`],
         };
         verdicts['T4'] = 'FAIL';
         rel.state = { ...rel.state, t4: 'failed' };
@@ -742,7 +756,14 @@ async function main(): Promise<number> {
     process.stdout.write(`REALHOST_TUNNEL ${tun.key}\n`);
     process.stdout.write(`REALHOST_APP_SHA256 ${t1.appSha}\n`);
     process.stdout.write('REALHOST_READY\n');
-    rel.info = { link: t1.link, appSha256: t1.appSha, addr };
+    rel.info = {
+      link: t1.link,
+      appSha256: t1.appSha,
+      addr,
+      t2Requested: T2_VIDEO !== undefined,
+      reverseFiles: clip.segs + 1,
+      t4WaitMs: WAIT_MS,
+    };
     const s = t1.seed;
 
     // Test 2's link, made while test 1 runs: a test root whose `play` is nfxd's live video on the
@@ -844,7 +865,9 @@ async function main(): Promise<number> {
       say('both seeders here are closed; their beacons are gone from the relay');
       const servedBefore = honest.log.served.length + liar.log.served.length;
       await sleep(5000);
-      const reverse = await fetchFromRuntime(clip, b);
+      // Both sides count from the player's hold; older players do not send the mark.
+      const reverseBy = (rel.reverseStartedAt ?? Date.now()) + reverseBudgetMs(clip.segs + 1);
+      const reverse = await fetchFromRuntime(clip, b, reverseBy);
       const servedAfter = honest.log.served.length + liar.log.served.length - servedBefore;
       const remote = reverse['remote'] as AddrFacts | undefined;
       const why: string[] = [];

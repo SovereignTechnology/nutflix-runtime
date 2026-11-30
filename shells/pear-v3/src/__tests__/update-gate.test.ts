@@ -221,7 +221,7 @@ describe('the trust root', () => {
 
   it('takes public play relays only in a test root on the public DHT, all of them public', () => {
     const live = {
-      relays: ['wss://relay.example.org', 'wss://relay.example.net:7443'],
+      relays: ['wss://relay.example.org', 'wss://relay.example.net:7443', 'wss://192.0.2.42'],
       video: PLAY.video,
     };
     const r = parseTrustRoot(testRoot({ dht: null, play: live }));
@@ -239,6 +239,9 @@ describe('the trust root', () => {
       ['wss://relay.example.org:0'],
       ['wss://relay.example.org:65536'],
       ['wss://999.999.999.999:7443'],
+      ['wss://test.42'],
+      ['wss://test.0x2a'],
+      ['wss://192.0.2.09'],
       ['wss://user@relay.example.org'],
       ['https://relay.example.org'],
     ])

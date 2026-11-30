@@ -17,7 +17,7 @@
  *              (`src/main/play-proof.ts`); what passes is `smoke.ts`'s `launch` on the ready line
  *              and `pear-ci/playback.ts`'s `playProblems` on the app's own measurements
  *   test 3     the app keeps running (it now seeds what it watched and publishes its beacon to the
- *              same relay) until the seeding machine has fetched the clip back from it, or 15 min
+ *              same relay) until the seeding machine has fetched the clip back or time runs out
  *   test 2     when the seeding machine has a second link: its build's `play` is nfxd's live video
  *              on the network's public relays; installed and played as test 1, "Seed what you
  *              watch" off, from the https origins and WebRTC peers its beacons name (read only)
@@ -48,12 +48,15 @@ import {
 import { PKG_DIR } from '../../packaging/paths.ts';
 import { launch, stopLine, type LaunchResult } from '../smoke.ts';
 import {
+  DEFAULT_SEED_WAIT_MIN,
   INFO_PATH,
   MARK_PATH,
   PublicPear,
   RELAY_PORT,
   RELAY_URL,
   STATUS_PATH,
+  T3_READY,
+  reverseBudgetMs,
   lookupTunnel,
   topicOf,
   fetchPear,
@@ -153,6 +156,9 @@ interface Info {
   link: string;
   appSha256: string;
   addr: string;
+  t2Requested?: boolean;
+  reverseFiles?: number;
+  t4WaitMs?: number;
   t2?: { link: string; appSha256: string; video: string };
   v2?: { line: { key: string; fork: number; length: number }; verlink: string };
 }
@@ -199,7 +205,7 @@ async function playV2(v2: NonNullable<Info['v2']>, addr: string): Promise<Record
   let timer: NodeJS.Timeout | undefined;
   const result = await Promise.race([
     new Promise<Record<string, unknown>>((r) => {
-      child.once('exit', (code) => {
+      child.once('close', (code) => {
         r({ error: `no summary (exit ${String(code)})` });
       });
       child.on('error', (e) => {
@@ -384,7 +390,7 @@ async function main(): Promise<number> {
         await sleep(5000);
       }
     }
-    const deadline = (ONLY_T4 ? startedAt : Date.now()) + WAIT_MS;
+    const t2CombinedDeadline = Date.now() + WAIT_MS;
     // `--only-t2`: test 2 alone (`guest.sh both`), with no link of test 1's to install.
     let ADDR = '';
     // `--only-t4`: no test 1 or 3; the seeding machine names the clip's address alone.
@@ -392,9 +398,10 @@ async function main(): Promise<number> {
       if (!/^38504:[0-9a-f]{64}:nfx:testnet:1:[a-z0-9-]{1,64}$/.test(got.addr))
         throw new Error('the seeding machine named no address of the right shape');
       ADDR = got.addr;
+      if (LOCAL) await mark('t4-ready');
     }
     if (!ONLY_T2 && !ONLY_T4 && got !== null) {
-      const { link: LINK, appSha256: APP_SHA, addr } = got;
+      const { link: LINK, appSha256: APP_SHA, addr, reverseFiles } = got;
       ADDR = addr;
       if (
         !/^pear:\/\/[a-z0-9]{52}$/.test(LINK) ||
@@ -445,8 +452,17 @@ async function main(): Promise<number> {
         // The app plays, then seeds until the seeding machine has fetched the clip back (test 3).
         let heldMs = 0;
         const hold = async (): Promise<void> => {
-          const until = Date.now() + 15 * 60_000;
+          // The default fixture has ten 2-second segments, three supporting files and a hash list.
+          const files =
+            typeof reverseFiles === 'number' &&
+            Number.isSafeInteger(reverseFiles) &&
+            reverseFiles > 0 &&
+            reverseFiles <= 100
+              ? reverseFiles
+              : 14;
           const from = Date.now();
+          const until = from + reverseBudgetMs(files);
+          await mark(T3_READY);
           let b = 0;
           for (;;) {
             const s = await status();
@@ -534,21 +550,19 @@ async function main(): Promise<number> {
     }
 
     // ---- test 2: nfxd's live video, from what its beacons name (read only) ------------------------
-    let s2 = ONLY_T4 ? null : await status();
-    // Test 2 alone: the seeding side starts beside this one, and says soon that it makes a link.
-    while (
-      !ONLY_T4 &&
-      ONLY_T2 &&
-      s2?.t2 === undefined &&
-      s2?.done !== true &&
-      Date.now() < deadline
-    ) {
-      await sleep(5000);
+    // The initial link metadata survives transient status failures. If an older peer omits
+    // it, require a status response before deciding whether there is a test to run.
+    let s2 = ONLY_T4 || got?.t2Requested === false ? null : await status();
+    if (!ONLY_T4 && !ONLY_T2 && got?.t2Requested === undefined && s2 === null) {
       s2 = await status();
+      if (s2 === null) throw new Error('could not determine whether test 2 was requested');
     }
-    if (!ONLY_T4 && (ONLY_T2 || s2?.t2 !== undefined)) {
+    if (!ONLY_T4 && (ONLY_T2 || got?.t2Requested === true || s2?.t2 !== undefined)) {
+      let prepBy = ONLY_T2 ? undefined : t2CombinedDeadline;
       let b2 = 0;
-      while (Date.now() < deadline && s2?.t2 === 'preparing' && !s2.done) {
+      while (s2?.t2 !== 'ready' && s2?.t2 !== 'failed' && s2?.done !== true) {
+        if (ONLY_T2 && s2 !== null) prepBy ??= Date.now() + LINK_MS;
+        if (Date.now() >= (prepBy ?? findBy)) break;
         if (Date.now() - b2 > 30_000) {
           b2 = Date.now();
           say("test 2: waiting for the seeding machine's second link");
@@ -556,9 +570,10 @@ async function main(): Promise<number> {
         await sleep(5000);
         s2 = (await status()) ?? s2;
       }
+      // The seed runner starts its playback window once it publishes this link.
       const t2 = (await info())?.t2;
       try {
-        if (s2?.t2 !== 'ready' || t2 === undefined)
+        if (t2 === undefined)
           throw new Error(`no test 2 link: the seeding machine says ${String(s2?.t2)}`);
         const { home, dest, install } = await installLink('t2', t2.link, t2.appSha256);
         const env = isolatedEnv(home);
@@ -627,16 +642,23 @@ async function main(): Promise<number> {
 
     // ---- test 4: shape (b) ----------------------------------------------------------------------
     if (T4 && !ONLY_T2) {
+      const seedWait = got?.t4WaitMs;
+      const t4By =
+        Date.now() +
+        (typeof seedWait === 'number' && seedWait > 0 && seedWait <= 86_400_000
+          ? seedWait
+          : Number(DEFAULT_SEED_WAIT_MIN) * 60_000);
       let s = await status();
       let b4 = 0;
-      while (Date.now() < deadline && s?.t4 !== 'ready' && s?.t4 !== 'failed' && s?.done !== true) {
+      while (Date.now() < t4By && s?.t4 !== 'ready' && s?.t4 !== 'failed' && s?.done !== true) {
         if (Date.now() - b4 > 30_000) {
           b4 = Date.now();
           say(`test 4: waiting for the seeding machine's v2 link (${String(s?.t4)})`);
         }
         await sleep(5000);
-        s = await status();
+        s = (await status()) ?? s;
       }
+      s = (await status()) ?? s;
       const now = await info();
       if (s?.t4 !== 'ready' || now?.v2 === undefined) {
         summary['T4'] = {

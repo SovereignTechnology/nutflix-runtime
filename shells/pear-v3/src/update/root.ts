@@ -171,7 +171,7 @@ export function parseTrustRoot(x: unknown): TrustRoot {
  */
 /**
  * A public play relay: a bare `wss://` origin (`RELEASE_RELAY`) whose port, if named, is 1 to
- * 65535, and whose host, if it is all digits and dots, is a dotted-quad IPv4 address. Checked
+ * 65535, and whose host, if it ends in an IPv4 number, is a dotted-quad IPv4 address. Checked
  * without `URL`: this module also runs in the updater's Bare process, which has no `URL` global.
  */
 function isPublicPlayRelay(u: string): boolean {
@@ -181,9 +181,13 @@ function isPublicPlayRelay(u: string): boolean {
   if (m === null || host === undefined) return false;
   const port = m[2];
   if (port !== undefined && (Number(port) < 1 || Number(port) > 65_535)) return false;
-  if (!/^[0-9.]+$/.test(host)) return true;
   const octets = host.split('.');
-  return octets.length === 4 && octets.every((o) => o !== '' && Number(o) <= 255);
+  const last = octets.at(-1) ?? '';
+  if (!/^(?:[0-9]+|0x[0-9a-f]*)$/.test(last)) return true;
+  return (
+    octets.length === 4 &&
+    octets.every((o) => /^(?:0[0-7]*|[1-9][0-9]*)$/.test(o) && Number(o) <= 255)
+  );
 }
 
 function parsePlay(x: unknown, publicDht: boolean): PlayProof {

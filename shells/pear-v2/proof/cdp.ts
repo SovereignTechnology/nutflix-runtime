@@ -1,5 +1,5 @@
 /** A small Chrome DevTools Protocol client, for the proof to read and drive the real window. */
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+import { setTimeout as sleep } from 'node:timers/promises';
 
 interface Target {
   readonly type: string;
@@ -46,31 +46,54 @@ export class Cdp {
   }
 
   /** Attaches to the app's own page, waiting for it to appear. */
-  static async attach(port: number, timeoutMs: number): Promise<Cdp> {
-    const end = Date.now() + timeoutMs;
-    while (Date.now() < end) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
-        const list = (await res.json()) as Target[];
-        const page = list.find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
-        if (page !== undefined) {
-          const ws = new WebSocket(page.webSocketDebuggerUrl);
-          await new Promise<void>((resolve, reject) => {
-            ws.onopen = () => {
-              resolve();
-            };
-            ws.onerror = () => {
-              reject(new Error('the debugger socket failed'));
-            };
-          });
-          return new Cdp(ws);
+  static async attach(port: number, timeoutMs: number, cancel?: AbortSignal): Promise<Cdp> {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        try {
+          const res = await fetch(`http://127.0.0.1:${String(port)}/json/list`, { signal });
+          const list = (await res.json()) as Target[];
+          const page = list.find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
+          if (page !== undefined) {
+            signal.throwIfAborted();
+            const ws = new WebSocket(page.webSocketDebuggerUrl);
+            try {
+              await new Promise<void>((resolve, reject) => {
+                const finish = (error?: Error): void => {
+                  signal.removeEventListener('abort', fail);
+                  if (error === undefined) resolve();
+                  else reject(error);
+                };
+                const fail = (): void => {
+                  finish(new Error('the debugger socket failed to open'));
+                };
+                ws.onopen = () => {
+                  finish();
+                };
+                ws.onerror = fail;
+                ws.onclose = fail;
+                signal.addEventListener('abort', fail, { once: true });
+              });
+              signal.throwIfAborted();
+              return new Cdp(ws);
+            } catch (e) {
+              ws.close();
+              throw e;
+            }
+          }
+        } catch {
+          // Not up yet, unless the entire attach has been cancelled.
+          signal.throwIfAborted();
         }
-      } catch {
-        // Not up yet.
+        await sleep(500, undefined, { signal });
       }
-      await sleep(500);
+    } catch (e) {
+      cancel?.throwIfAborted();
+      if (timeout.aborted) throw new Error('the app page did not appear', { cause: e });
+      throw e;
     }
-    throw new Error('the app page did not appear');
   }
 
   #fail(error: Error): void {
@@ -78,7 +101,7 @@ export class Cdp {
     for (const finish of this.#waiting.values()) finish(error);
   }
 
-  send(method: string, params: Record<string, unknown> = {}): Promise<Reply> {
+  send(method: string, params: Record<string, unknown> = {}, timeoutMs = 10_000): Promise<Reply> {
     return new Promise((resolve, reject) => {
       if (this.#failure !== undefined || this.#ws.readyState !== WebSocket.OPEN) {
         reject(this.#failure ?? new Error('the debugger socket is not open'));
@@ -93,7 +116,7 @@ export class Cdp {
       };
       const timer = setTimeout(() => {
         finish(new Error(`the debugger did not reply to ${method}`));
-      }, 10_000);
+      }, timeoutMs);
       this.#waiting.set(id, finish);
       try {
         this.#ws.send(JSON.stringify({ id, method, params }));
@@ -104,13 +127,17 @@ export class Cdp {
   }
 
   /** Runs `expression` in the page. The page's CSP applies to anything it evals. */
-  async eval<T>(expression: string): Promise<T> {
-    const r = await this.send('Runtime.evaluate', {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-      allowUnsafeEvalBlockedByCSP: false,
-    });
+  async eval<T>(expression: string, timeoutMs?: number): Promise<T> {
+    const r = await this.send(
+      'Runtime.evaluate',
+      {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+        allowUnsafeEvalBlockedByCSP: false,
+      },
+      timeoutMs,
+    );
     if (r.error !== undefined) throw new Error(r.error.message);
     if (r.result?.exceptionDetails !== undefined)
       throw new Error(`in the page: ${JSON.stringify(r.result.exceptionDetails).slice(0, 600)}`);
@@ -120,7 +147,13 @@ export class Cdp {
   async waitFor(expression: string, timeoutMs: number, what: string): Promise<void> {
     const end = Date.now() + timeoutMs;
     for (;;) {
-      if ((await this.eval<unknown>(expression).catch(() => false)) === true) return;
+      if (
+        (await this.eval<unknown>(expression).catch(() => {
+          if (this.#failure !== undefined) throw this.#failure;
+          return false;
+        })) === true
+      )
+        return;
       if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
       await sleep(250);
     }

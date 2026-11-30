@@ -38,6 +38,13 @@ export const INFO_PATH = '/realhost-info';
 export const MARK_PATH = '/realhost-mark/';
 const MARK_WORD = /^[a-z0-9-]{1,32}$/;
 
+export const DEFAULT_SEED_WAIT_MIN = '60';
+export const T3_READY = 't3-ready';
+export const T3_DIAL_MS = 90_000;
+export const T3_FILE_MS = 120_000;
+/** The sequential requests include the hash list; allow time for a beacon and handover. */
+export const reverseBudgetMs = (files: number): number => 300_000 + T3_DIAL_MS + files * T3_FILE_MS;
+
 const t0 = Date.now();
 export const secs = (): number => Math.round((Date.now() - t0) / 1000);
 export const say = (line: string): void => {
@@ -343,6 +350,7 @@ export class RealhostRelay {
   info: Record<string, unknown> | null = null;
   /** The words the playing machine sent to `MARK_PATH`, in order. */
   readonly marks: string[] = [];
+  reverseStartedAt: number | undefined;
   beacons: () => readonly NostrEvent[] = () => [];
 
   readonly beaconEveryMs: number;
@@ -368,7 +376,10 @@ export class RealhostRelay {
       if (req.url?.startsWith(MARK_PATH) === true) {
         const word = req.url.slice(MARK_PATH.length);
         const ok = MARK_WORD.test(word) && this.marks.length < 64;
-        if (ok) this.marks.push(word);
+        if (ok) {
+          this.marks.push(word);
+          if (word === T3_READY) this.reverseStartedAt ??= Date.now();
+        }
         res.writeHead(ok ? 200 : 400, headers).end(ok ? 'ok' : 'no');
         return;
       }
@@ -427,11 +438,11 @@ export class RealhostRelay {
     const [type, a, ...rest] = msg as unknown[];
     if (type === 'REQ' && typeof a === 'string') {
       const filters = parseFilters(rest);
+      for (const s of this.#subs) if (s.ws === ws && s.id === a) this.#drop(s);
       if (filters === null) {
         this.#send(ws, ['CLOSED', a, 'invalid: a filter of the wrong shape']);
         return;
       }
-      for (const s of this.#subs) if (s.ws === ws && s.id === a) this.#drop(s);
       this.reqs.push(filters);
       for (const f of filters) {
         const hits = this.#stored
@@ -548,7 +559,13 @@ export class PublicPear {
     if (timedOut) appendFileSync(logFile, `timed out after ${String(timeoutS)} s\n`);
     closeSync(fd);
     const out = readFileSync(logFile, 'utf8');
-    return { code, timedOut, out, records: parseRecordsOf(out), ms: Date.now() - started };
+    return {
+      code: timedOut ? null : code,
+      timedOut,
+      out,
+      records: parseRecordsOf(out),
+      ms: Date.now() - started,
+    };
   }
 
   /** Left running (`pear seed`). */

@@ -21,15 +21,8 @@ LOGS=$(mktemp -d /tmp/realhost-logs.XXXXXX)
 beat() { while sleep 30; do echo "[guest] $(date -u +%H:%M:%S) still working"; done; }
 beat &
 BEAT=$!
-WD=''
 cleanup() {
   kill "$BEAT" 2>/dev/null || true
-  if [ -n "$WD" ]; then
-    if [ ! -e "$LOGS/canceling" ]; then
-      kill "$WD" 2>/dev/null || true
-    fi
-    wait "$WD" 2>/dev/null || true
-  fi
   rm -rf "$LOGS"
 }
 trap cleanup EXIT
@@ -100,29 +93,31 @@ appimage_runtime() {
 # when the job is cancelled: GitLab's word (the job's own token reads its status, and is refused
 # once the job has ended) or a cancel file. Nothing of the answer but the status is kept.
 watchdog() {
-  local pgid=$1 cancel=${REALHOST_CANCEL_FILE:-/tmp/realhost-cancel} seen='' code st why i
-  while kill -0 -- "-$pgid" 2>/dev/null; do
+  local pgid=$1 watchdir=$2 cancel=${REALHOST_CANCEL_FILE:-/tmp/realhost-cancel} seen='' code st why i
+  while :; do
     sleep 30
+    kill -0 -- "-$pgid" 2>/dev/null || return 0
     why=
     if [ -e "$cancel" ]; then
       why="a cancel file"
     elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_API_V4_URL:-}" ]; then
-      rm -f "$LOGS/job.json"
-      code=$(curl -sS --max-time 10 -o "$LOGS/job.json" -w '%{http_code}' --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/job" 2>/dev/null) || code=
+      rm -f "$watchdir/job.json"
+      code=$(curl -sS --max-time 10 -o "$watchdir/job.json" -w '%{http_code}' --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/job" 2>/dev/null) || code=
       if [ -n "$seen" ] && { [ "$code" = 401 ] || [ "$code" = 403 ]; }; then
         why="GitLab ended the job (its token is refused)"
       elif [ "$code" = 200 ]; then
         seen=1
         st=$(awk 'match($0, /"status"[[:space:]]*:[[:space:]]*"[a-z_]+"/) {
           print substr($0, RSTART, RLENGTH); exit
-        }' "$LOGS/job.json" 2>/dev/null) || st=
+        }' "$watchdir/job.json" 2>/dev/null) || st=
         case "$st" in *\"canceling\" | *\"canceled\") why="GitLab cancelled the job" ;; esac
       fi
-      rm -f "$LOGS/job.json"
+      rm -f "$watchdir/job.json"
     fi
     if [ -n "$why" ]; then
+      # Claim the stop before signalling. Normal completion may have already claimed it.
+      mkdir "$watchdir/stopping" 2>/dev/null || return 0
       echo "[guest] $(date -u +%H:%M:%S) $why: stopping this side"
-      : > "$LOGS/canceling"
       kill -TERM -- "-$pgid" 2>/dev/null || return 0
       for ((i = 0; i < 15; i++)); do
         kill -0 -- "-$pgid" 2>/dev/null || return 0
@@ -133,6 +128,22 @@ watchdog() {
     fi
   done
 }
+
+# Keep the watchdog alive after the group leader exits if it has started cancelling.
+supervise() (
+  local pgid wd watchdir rc
+  watchdir=$(mktemp -d "$LOGS/watch.XXXXXX")
+  setsid "$@" &
+  pgid=$!
+  watchdog "$pgid" "$watchdir" &
+  wd=$!
+  if wait "$pgid"; then rc=0; else rc=$?; fi
+  if mkdir "$watchdir/stopping" 2>/dev/null; then
+    kill "$wd" 2>/dev/null || true
+  fi
+  wait "$wd" 2>/dev/null || true
+  return "$rc"
+)
 
 # The playing side's user, and whether it may make the user namespaces Chromium's sandbox needs.
 play_user() {
@@ -178,32 +189,27 @@ case "$side" in
   seed)
     appimage_runtime
     work=$(mktemp -d /tmp/realhost-seed.XXXXXX)
-    setsid node shells/pear-v3/scripts/realhost/seed-side.ts --work "$work" "$@" &
-    side=$!
-    watchdog "$side" &
-    WD=$!
-    set +e
-    wait "$side"
-    rc=$?
-    set -e
-    exit "$rc"
+    supervise node shells/pear-v3/scripts/realhost/seed-side.ts --work "$work" "$@"
     ;;
   both)
     # A dry run on ONE machine (no NAT between the two sides): the mechanics, not the proof.
     appimage_runtime
     work=$(mktemp -d /tmp/realhost-seed.XXXXXX)
-    node shells/pear-v3/scripts/realhost/seed-side.ts --work "$work" "$@" > "$LOGS/seed.log" 2>&1 &
-    seedpid=$!
     play_user
+    playwork=$(runuser -u rh -- mktemp -d /tmp/realhost-play.XXXXXX)
+    supervise node shells/pear-v3/scripts/realhost/seed-side.ts --work "$work" "$@" > "$LOGS/seed.log" 2>&1 &
+    seedpid=$!
     set +e
     # shellcheck disable=SC2086
-    runuser -u rh -- env HOME=/home/rh TMPDIR=/tmp PATH="$PATH" xvfb-run -a -s '-screen 0 1280x800x24' \
-      node shells/pear-v3/scripts/realhost/play-side.ts --work "$(runuser -u rh -- mktemp -d /tmp/realhost-play.XXXXXX)" --local $sbx "$@"
+    supervise runuser -u rh -- env HOME=/home/rh TMPDIR=/tmp PATH="$PATH" xvfb-run -a -s '-screen 0 1280x800x24' \
+      node shells/pear-v3/scripts/realhost/play-side.ts --work "$playwork" --local $sbx "$@" &
+    playpid=$!
+    wait "$playpid"
     played=$?
     wait "$seedpid"
     seeded=$?
     set -e
-    sed 's/^/[seed] /' "$LOGS/seed.log" | grep -v 'waiting:' | tail -60
+    sed '/waiting:/d; s/^/[seed] /' "$LOGS/seed.log" | tail -60
     echo "[guest] play side exit $played, seed side exit $seeded"
     [ "$played" = 0 ] && [ "$seeded" = 0 ]
     ;;
@@ -211,16 +217,8 @@ case "$side" in
     play_user
     playwork=$(runuser -u rh -- mktemp -d /tmp/realhost-play.XXXXXX)
     # shellcheck disable=SC2086
-    setsid runuser -u rh -- env HOME=/home/rh TMPDIR=/tmp PATH="$PATH" xvfb-run -a -s '-screen 0 1280x800x24' \
-      node shells/pear-v3/scripts/realhost/play-side.ts --work "$playwork" $sbx "$@" &
-    side=$!
-    watchdog "$side" &
-    WD=$!
-    set +e
-    wait "$side"
-    rc=$?
-    set -e
-    exit "$rc"
+    supervise runuser -u rh -- env HOME=/home/rh TMPDIR=/tmp PATH="$PATH" xvfb-run -a -s '-screen 0 1280x800x24' \
+      node shells/pear-v3/scripts/realhost/play-side.ts --work "$playwork" $sbx "$@"
     ;;
   *)
     echo "seed, play, both or check" >&2

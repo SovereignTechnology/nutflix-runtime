@@ -257,11 +257,14 @@ async function prepare(): Promise<number> {
   let pear: string | undefined;
   const shutdown = async (): Promise<void> => {
     if (seed?.exitCode === null) seed.kill('SIGTERM');
-    if (pear !== undefined) {
-      const sc = await runAsync(pear, ['sidecar', 'shutdown'], 60, log('sidecar'), pearEnv());
-      say(`v2 sidecar shutdown: exit ${String(sc.code)}`);
+    try {
+      if (pear !== undefined) {
+        const sc = await runAsync(pear, ['sidecar', 'shutdown'], 60, log('sidecar'), pearEnv());
+        say(`v2 sidecar shutdown: exit ${String(sc.code)}`);
+      }
+    } finally {
+      for (const c of closers.reverse()) await c().catch(() => undefined);
     }
-    for (const c of closers.reverse()) await c().catch(() => undefined);
   };
   try {
     // 1. Pear v2.6.5 as Holepunch published it, as a client, at its pinned length.
@@ -403,6 +406,11 @@ async function prepare(): Promise<number> {
     const fd = openSync(seedLog, 'w');
     seed = spawn(pear, ['seed', '--json', link], { env: pearEnv(), stdio: ['ignore', fd, fd] });
     const launched = waitForSpawn(seed);
+    const seedExited = new Promise<'seed exited'>((done) => {
+      seed?.once('exit', () => {
+        done('seed exited');
+      });
+    });
     closeSync(fd);
     await launched;
     // `pear seed` runs until stopped; it says when it is announced.
@@ -422,7 +430,9 @@ async function prepare(): Promise<number> {
     process.stdout.write(`REALHOST_V2 ${JSON.stringify({ line, link, verlink })}\n`);
 
     // 5. Until told to stop.
-    await stopping;
+    const stopped = await Promise.race([stopping, seedExited]);
+    if (stopped === 'seed exited')
+      throw new Error(`pear seed (v2) exited: ${tailOf(readFileSync(seedLog, 'utf8'), 6)}`);
     say(`stopping; line peers ${String(pub.connections.size)}`);
     return 0;
   } catch (e) {
@@ -547,13 +557,19 @@ async function play(): Promise<number> {
       // Already gone.
     }
   };
-  const terminate = (): void => {
+  const cancellation = new AbortController();
+  let signalStatus: number | undefined;
+  const cancel = (status: number, signal: string): void => {
     killApp();
-    process.exit(143);
+    signalStatus ??= status;
+    cancellation.abort(new Error(`cancelled by ${signal}`));
+    cdp?.close();
+  };
+  const terminate = (): void => {
+    cancel(143, 'SIGTERM');
   };
   const interrupt = (): void => {
-    killApp();
-    process.exit(130);
+    cancel(130, 'SIGINT');
   };
   try {
     // 1. The platform from the other machine's line, over the public DHT.
@@ -601,11 +617,11 @@ async function play(): Promise<number> {
     );
     const launched = waitForSpawn(started);
     app = started;
-    process.once('SIGTERM', terminate);
-    process.once('SIGINT', interrupt);
+    process.on('SIGTERM', terminate);
+    process.on('SIGINT', interrupt);
     closeSync(fd);
     await launched;
-    const c = await Cdp.attach(port, 300_000);
+    const c = await Cdp.attach(port, 300_000, cancellation.signal);
     cdp = c;
     await c.waitFor(`document.readyState === 'complete'`, 60_000, 'the page to load');
     await c.waitFor(
@@ -620,7 +636,7 @@ async function play(): Promise<number> {
         electron: process.versions.electron, chromeMajor: Number(process.versions.chrome.split('.')[0]),
         sandboxed: process.sandboxed === true };
     })()`);
-    summary['runtime'] = {
+    const runtime = {
       pear: v['pear'],
       bare: v['bare'],
       electron: v['electron'],
@@ -632,7 +648,10 @@ async function play(): Promise<number> {
         v['platformLength'] === line.length,
       linkIsTheVerlink: v['link'] === verlink,
     };
-    say(`runtime ${JSON.stringify(summary['runtime'])}`);
+    summary['runtime'] = runtime;
+    say(`runtime ${JSON.stringify(runtime)}`);
+    if (!runtime.platformIsTheLine || !runtime.linkIsTheVerlink)
+      throw new Error('the running platform or app link did not match the requested version');
 
     // 4. The viewer's settings as Settings stores them: the relay (here, through the tunnel), WebRTC
     // off as this shape starts. Then the page again, the video's route, and Play.
@@ -667,7 +686,7 @@ async function play(): Promise<number> {
     const pressed = Date.now();
     let first: Sample | null = null;
     while (first === null && Date.now() - pressed < 120_000) {
-      const s = await c.eval<Sample | null>(SAMPLE_EXPR).catch(() => null);
+      const s = await c.eval<Sample | null>(SAMPLE_EXPR);
       if (s !== null && s.readyState >= 2 && s.t > 0 && !s.paused && s.error === 0) first = s;
       else await sleep(250);
     }
@@ -681,8 +700,14 @@ async function play(): Promise<number> {
       last = s;
       if (s.error !== 0 || s.ended) break;
     }
+    cancellation.signal.throwIfAborted();
     if (last.error !== 0) summary['error'] = `media error ${String(last.error)}`;
-    const status = await c.eval<{ playSessions: number; listening: number } | null>(STATUS_EXPR);
+    if (last.error === 0 && !(last.t > first.t)) summary['error'] = 'playback did not advance';
+    // The page allows 15 seconds for the worker to reply; leave time to deliver the CDP result.
+    const status = await c.eval<{ playSessions: number; listening: number } | null>(
+      STATUS_EXPR,
+      20_000,
+    );
     summary['play'] = {
       source: last.source,
       t0: Math.round(first.t * 1000) / 1000,
@@ -706,7 +731,8 @@ async function play(): Promise<number> {
   } finally {
     if (cdp !== undefined) {
       try {
-        await cdp.eval<unknown>(`void Pear[Pear.constructor.UI].app.quit()`);
+        if (!cancellation.signal.aborted)
+          await cdp.eval<unknown>(`void Pear[Pear.constructor.UI].app.quit()`);
       } catch {
         // Fall back to the process group below.
       } finally {
@@ -741,7 +767,7 @@ async function play(): Promise<number> {
     process.removeListener('SIGINT', interrupt);
     process.stdout.write(`REALHOST_V2_PLAY ${JSON.stringify(summary)}\n`);
   }
-  return summary['error'] === undefined ? 0 : 1;
+  return signalStatus ?? (summary['error'] === undefined ? 0 : 1);
 }
 
 const cmd = argv[0];
