@@ -169,6 +169,23 @@ export function parseTrustRoot(x: unknown): TrustRoot {
  * A test root's `play`: exactly its two fields, one NFX address, and every relay on loopback; or,
  * on the public DHT (`publicDht`), every relay a bare `wss://` origin. Never the two mixed.
  */
+/**
+ * A public play relay: a bare `wss://` origin (`RELEASE_RELAY`) whose port, if named, is 1 to
+ * 65535, and whose host, if it is all digits and dots, is a dotted-quad IPv4 address. Checked
+ * without `URL`: this module also runs in the updater's Bare process, which has no `URL` global.
+ */
+function isPublicPlayRelay(u: string): boolean {
+  if (!RELEASE_RELAY.test(u)) return false;
+  const m = /^wss:\/\/([^:]+)(?::([0-9]+))?$/.exec(u);
+  const host = m?.[1];
+  if (m === null || host === undefined) return false;
+  const port = m[2];
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65_535)) return false;
+  if (!/^[0-9.]+$/.test(host)) return true;
+  const octets = host.split('.');
+  return octets.length === 4 && octets.every((o) => o !== '' && Number(o) <= 255);
+}
+
 function parsePlay(x: unknown, publicDht: boolean): PlayProof {
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return refuse('play: not an object');
   const p = x as Record<string, unknown>;
@@ -176,13 +193,7 @@ function parsePlay(x: unknown, publicDht: boolean): PlayProof {
   if (keys.length !== PLAY_KEYS.length || keys.some((k, i) => k !== PLAY_KEYS[i]))
     return refuse('play: wrong fields');
   const relays = stringList(p['relays'], 'play relays', MAX_RELAYS);
-  const allPublic =
-    publicDht &&
-    relays.every((u) => {
-      if (!RELEASE_RELAY.test(u)) return false;
-      const url = URL.parse(u);
-      return url?.protocol === 'wss:' && url.port !== '0';
-    });
+  const allPublic = publicDht && relays.every(isPublicPlayRelay);
   if (!allPublic && relays.some((u) => !LOOPBACK_RELAY.test(u)))
     return refuse(
       publicDht

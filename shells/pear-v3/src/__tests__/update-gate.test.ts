@@ -245,6 +245,19 @@ describe('the trust root', () => {
       expect(() => parseTrustRoot(testRoot({ dht: null, play: { ...PLAY, relays } }))).toThrow(
         /play relays must all be ws:\/\/127\.0\.0\.1:<port>, or all bare wss:\/\/ origins/,
       );
+    // The updater parses roots in Bare, which has no `URL` global: the check must not need one.
+    const url = Object.getOwnPropertyDescriptor(globalThis, 'URL');
+    Reflect.deleteProperty(globalThis, 'URL');
+    try {
+      expect(parseTrustRoot(testRoot({ dht: null, play: live })).play).toEqual(live);
+      expect(() =>
+        parseTrustRoot(
+          testRoot({ dht: null, play: { ...PLAY, relays: ['wss://relay.example.org:0'] } }),
+        ),
+      ).toThrow(TrustRootError);
+    } finally {
+      if (url !== undefined) Object.defineProperty(globalThis, 'URL', url);
+    }
     // A release or launch root still opens no video, whatever its relays.
     expect(() => parseTrustRoot(releaseShape({ play: live }))).toThrow(
       /a release build opens no video by itself/,
