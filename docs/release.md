@@ -362,10 +362,11 @@ report). It does not exercise a core that grows or forks during a check.
 
 Installed apps hold the new build until a notice names it, so do this right after the commit. Run
 these from the root of this repository, after `npm run build`. Steps 20 and 21 need
-`vendor/nutflix-pear` at or after `8a22082`, which has nutflix-pear's `nutflix-runtime` notices
-(`--d nutflix-runtime`, the relay list and the rule below), with `RUNTIME_PRODUCTION_LINK` set
-(step 5 of "Once"). The commit this tree pins, `edd769c`, is older and refuses both steps: "--d
-takes one of nutflix-desktop, nfx".
+`vendor/nutflix-pear` at a commit that has nutflix-pear's `nutflix-runtime` notices (`--d
+nutflix-runtime`, the relay list and the rule below; `8a22082` is the first) and whose
+`RUNTIME_PRODUCTION_LINK` is the production link. `8a22082` itself still has it `null`, so a later,
+reviewed commit must set it (step 5 of "Once"). The commit this tree pins, `edd769c`, is older and
+refuses both steps: "--d takes one of nutflix-desktop, nfx".
 
 | #   | Who   | Command                                                                                                                                           |
 | --- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
