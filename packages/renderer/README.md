@@ -64,7 +64,10 @@ duplex, the 4-byte-length JSON frames of the worker's protocol. Each shell suppl
 (`dist/app`) finds it on `globalThis.nutflixWorkerPipe`, set before the page's script runs. Two
 more globals are optional: `globalThis.nutflixOpenLink(url)`, which receives an `https:` link a
 viewer clicked, and `globalThis.nutflixWatchOnly = true`, which a shell with no seeding, publishing
-or signer sets (shape (b)); the renderer then shows none of those controls and calls none.
+or signer sets (shape (b)); the renderer then shows none of those controls and calls none. It
+also turns off beacon `https` origins (`beaconOrigins: false`, `src/entry.ts`), in any shell that
+sets it: a video only `https` origins serve then fails, saying the window does not fetch from
+HTTPS hosts, even where the shell's own policy would let it.
 The shell sends `init` before it hands the pipe over: a renderer never names a path for the worker
 to write.
 
