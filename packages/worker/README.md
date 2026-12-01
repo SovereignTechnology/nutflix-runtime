@@ -165,8 +165,9 @@ Every other request fails `not-ready` until `init` has answered. A second `init`
   absent means no (see "The signer").
 - **`watchOnly`**, when `true`, is shape (b): nothing stored is served, no seeding listener (a
   HyperDHT server) opens at `init` or later, and `nfx.seed.start`, `seeding.watch`,
-  `seeding.resume` and `seeding.set` with `watched: true` fail `unsupported-input`. A play still
-  opens its two loopback servers (see "Layout").
+  `seeding.resume` and `seeding.set` with `watched: true` fail `unsupported-input`. A play can still
+  open loopback servers: its origin, and its progressive stream unless `progressive: false` (see
+  "Layout").
 
 At start, the worker listens again for the videos it may serve (see "Seeding"). With none, it
 starts no DHT node.
