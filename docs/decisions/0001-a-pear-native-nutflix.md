@@ -273,3 +273,14 @@ HyperDHT-only start never opened them. In v1:
   session, so watching it here does not re-seed it to nutflix-pear desktop users. Changing that is
   a change to the worker
   ([#39](https://github.com/SovereignTechnology/nutflix-runtime/issues/39)).
+
+## Amendment, 2026-11-26: the app id
+
+The maintainer's decision, while planning Linux distribution (apt/dnf at `pkg.nutflix.xyz`, Flathub,
+Snap, AUR, Nix): every Nutflix app id lives under `pro.sovtech`. nutflix-pear is `pro.sovtech.Nutflix`,
+and this app was renamed with it, before any release, from `xyz.sovit.nutflix.runtime` to
+**`pro.sovtech.NutflixRuntime`** (macOS bundle id, AppStream and Flatpak id). It is not
+`pro.sovtech.Nutflix.Runtime`, because Flatpak reads `<app-id>.<Name>` as an extension of `<app-id>`.
+The MSIX identity moved from `SovereignTechnology.Nutflix` to `SovereignTechnology.NutflixRuntime`,
+so that the two apps are two Windows packages. Nothing on disk moves: the user-data directory is named
+after `name` (`nutflix-runtime`), not the app id. Both ids freeze at the first release.
