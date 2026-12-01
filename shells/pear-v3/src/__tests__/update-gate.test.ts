@@ -206,6 +206,72 @@ describe('the trust root', () => {
     expect(() => parseTrustRoot(x)).toThrow(TrustRootError);
   });
 
+  it('takes a test root on the public DHT, its relays and playback proof still on loopback', () => {
+    const r = parseTrustRoot(testRoot({ dht: null, play: PLAY }));
+    expect(r.channel).toBe('test');
+    expect(r.dht).toBeNull();
+    expect(r.play).toEqual(PLAY);
+    expect(decodeBakedRoot(encodeBakedRoot(r))).toEqual(r);
+    // Only `null` means the public network: a public node, or no node at all, is still refused.
+    expect(() =>
+      parseTrustRoot(testRoot({ dht: null, relays: ['wss://relay.example.org'] })),
+    ).toThrow(/a test relay must be ws:\/\/127\.0\.0\.1/);
+    expect(() => parseTrustRoot(testRoot({ dht: [] }))).toThrow(TrustRootError);
+  });
+
+  it('takes public play relays only in a test root on the public DHT, all of them public', () => {
+    const live = {
+      relays: ['wss://relay.example.org', 'wss://relay.example.net:7443', 'wss://192.0.2.42'],
+      video: PLAY.video,
+    };
+    const r = parseTrustRoot(testRoot({ dht: null, play: live }));
+    expect(r.play).toEqual(live);
+    expect(r.relays.every((u) => u.startsWith('ws://127.0.0.1:'))).toBe(true);
+    expect(decodeBakedRoot(encodeBakedRoot(r))).toEqual(r);
+    // On a private DHT (CI's install job), loopback only, as before.
+    expect(() => parseTrustRoot(testRoot({ play: live }))).toThrow(
+      /a play relay must be ws:\/\/127\.0\.0\.1/,
+    );
+    for (const relays of [
+      ['wss://relay.example.org', 'ws://127.0.0.1:7778'],
+      ['ws://relay.example.org'],
+      ['wss://relay.example.org/path'],
+      ['wss://relay.example.org:0'],
+      ['wss://relay.example.org:65536'],
+      ['wss://999.999.999.999:7443'],
+      ['wss://test.42'],
+      ['wss://test.0x2a'],
+      ['wss://192.0.2.09'],
+      ['wss://user@relay.example.org'],
+      ['https://relay.example.org'],
+    ])
+      expect(() => parseTrustRoot(testRoot({ dht: null, play: { ...PLAY, relays } }))).toThrow(
+        /play relays must all be ws:\/\/127\.0\.0\.1:<port>, or all bare wss:\/\/ origins/,
+      );
+    // The updater parses roots in Bare, which has no `URL` global: the check must not need one.
+    const url = Object.getOwnPropertyDescriptor(globalThis, 'URL');
+    Reflect.deleteProperty(globalThis, 'URL');
+    try {
+      expect(parseTrustRoot(testRoot({ dht: null, play: live })).play).toEqual(live);
+      expect(() =>
+        parseTrustRoot(
+          testRoot({ dht: null, play: { ...PLAY, relays: ['wss://relay.example.org:0'] } }),
+        ),
+      ).toThrow(TrustRootError);
+    } finally {
+      if (url !== undefined) Object.defineProperty(globalThis, 'URL', url);
+    }
+    // A release or launch root still opens no video, whatever its relays.
+    expect(() => parseTrustRoot(releaseShape({ play: live }))).toThrow(
+      /a release build opens no video by itself/,
+    );
+    expect(() =>
+      parseTrustRoot(
+        releaseShape({ channel: 'launch', relays: ['ws://127.0.0.1:7777'], play: live }),
+      ),
+    ).toThrow(/a launch build opens no video by itself/);
+  });
+
   it('takes a playback proof in a test root only, and keeps it through the baked constant', () => {
     const r = parseTrustRoot(testRoot({ play: PLAY }));
     expect(r.play).toEqual(PLAY);
