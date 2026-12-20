@@ -1,0 +1,49 @@
+# gitleaks config: the default rules plus named exceptions (repo-scan 2026-12, R-15).
+# Each allowlist names its rule AND its exact files, anchored at the repo root, so a real secret
+# anywhere else, or another rule's hit in these files, still fails the scan.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "spike run logs: public Pear drive, discovery and blobs keys and pear:// links printed by pear stage/seed/info"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^spikes/s1-pear-v2/results/(job21563|job21638|job21640|gh-137204115361-gui)\.txt$''',
+  '''^spikes/s2-pear-v3/results/(run-kata-job21644-full|run-full2-to-install|run-kata-job21637-install-timeout|run-probe)\.txt$''',
+]
+
+[[allowlists]]
+description = "pins of the public Pear platform keys (the pear v2 release line, npm pear@3.0.0's PEAR_KEY)"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^spikes/s1-pear-v2/(mirror-release-line|find-v2-length)\.js$''',
+  '''^shells/pear-v2/src/shared/pins\.ts$''',
+]
+
+# vendor/nutflix-pear is a submodule: its own .gitleaks.toml lists these files with the reasons.
+# A dir scan of a checkout with the submodule reads them through this config.
+[[allowlists]]
+description = "vendored nutflix-pear: public spec copies and the NFX mesh-signal vectors"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^vendor/nutflix-pear/docs/vendor/(NIP-44|NIP-60|NUT-00|NUT-03|NUT-13-tests)\.md$''',
+  '''^vendor/nutflix-pear/docs/vendor/nfx-test-vectors/mesh-signal\.json$''',
+]
+
+[[allowlists]]
+description = "vendored nutflix-pear: test fixtures and the dev-only DLEQ self-check's public vectors"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^vendor/nutflix-pear/packages/app-desktop/src/main/__tests__/(host-link|main-wiring|media)\.test\.ts$''',
+  '''^vendor/nutflix-pear/packages/app-desktop/src/worker/__tests__/hygiene\.test\.ts$''',
+  '''^vendor/nutflix-pear/packages/core/src/wallet/__tests__/seed\.test\.ts$''',
+  '''^vendor/nutflix-pear/packages/app-desktop/src/worker/dev/dleq-selfcheck\.ts$''',
+]
+
+[[allowlists]]
+description = "vendored nutflix-pear: a doc comment that names the file nip60-wallet.ts; only that value in that file"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^vendor/nutflix-pear/packages/core/src/wallet/nip60-journal\.ts$''']
+regexes = ['''^nip60-wallet\.ts$''']
