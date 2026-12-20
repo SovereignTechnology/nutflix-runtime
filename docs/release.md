@@ -18,7 +18,7 @@ The tool never reads, stores or prints a signing key. Multisig keys stay in each
 alias release='node shells/pear-v3/scripts/release/cli.ts'   # from the repository root
 ```
 
-It needs Node 22.18 or later, the [`gh` CLI](https://cli.github.com/) signed in to github.com (it
+It needs Node 22.22.2 or later, the [`gh` CLI](https://cli.github.com/) signed in to github.com (it
 reads the GitHub API and downloads artifacts; the tool always asks github.com, whatever `GH_HOST`
 says, and never sees the token), `unzip`, `unsquashfs` (the
 `squashfs-tools` package) and Linux or macOS: a Windows file system cannot keep a macOS bundle's
@@ -50,7 +50,7 @@ running keeps serving whatever CLI talks to it, so stop any other one first: `pe
 | 2   | owner       | Write `pear.json` with the public keys, a quorum and a namespace (below). The link is derived from all three: changing any of them is a different link. Give every signer the same file.                                                                                                                                              |
 | 3   | owner       | `pear multisig link --config pear.json` prints the **production link**.                                                                                                                                                                                                                                                               |
 | 4   | owner       | Set `RELEASE_UPGRADE_LINK` to it, in a reviewed commit ([The day the link is set](#the-day-the-link-is-set)).                                                                                                                                                                                                                         |
-| 5   | owner       | In nutflix-pear, set `RUNTIME_PRODUCTION_LINK` to the same link, in a reviewed commit, and move this repository's `vendor/nutflix-pear` submodule to a commit that has it. Until then its publish script refuses this app's notices. This needs `vendor/nutflix-pear` at or after `8a22082`, which has the `nutflix-runtime` notices and that constant. The commit this tree pins, `edd769c`, is older: its `release-publish.mjs` and `release-verify.mjs` take no `--d nutflix-runtime`, so steps 20 and 21 are refused until the submodule moves. Move it together with the root lockfile: run `npm install` (not `npm ci`) after the move and commit `package-lock.json` in the same reviewed change, since the submodule's packages pin newer dependencies (at `8a22082`, `@sovit/core` needs `@cashu/cashu-ts` 4.13.0 where this lockfile pins 4.10.0), and CI's `npm ci` fails on a stale lockfile. |
+| 5   | owner       | In nutflix-pear, set `RUNTIME_PRODUCTION_LINK` to the same link, in a reviewed commit, and move this repository's `vendor/nutflix-pear` submodule to a commit that has it. Until then its publish script refuses this app's notices. The commit this tree pins, `9e34c5f`, has the `nutflix-runtime` notices (`8a22082` was the first) and still has that constant `null`. Move the submodule together with the lockfiles, in one reviewed change: run `npm install` (not `npm ci`) after the move, since the submodule's packages pin their own dependency versions and CI's `npm ci` fails on a stale lockfile, and give `shells/pear-v2/app/package.json` the same versions (`runtime-pins.test.ts` names any that differ). |
 | 6   | owner       | Once there is an Apple Developer account and a Windows code-signing certificate: pin them in `scripts/release/signing-policy.ts` (`APPLE_TEAM_ID`, `WINDOWS_SIGNER`), in a reviewed commit. **Until `APPLE_TEAM_ID` is pinned, `multisig commit` and `notice-draft` refuse every release** ([Releasing macOS ad hoc](#releasing-macos-ad-hoc)), **and until `WINDOWS_SIGNER` is pinned, they refuse every release too**, with no way out ([Windows is never released unsigned](#windows-is-never-released-unsigned)). Until then a signer accepts only an ad-hoc macOS signature and no signed `.msix` ([What a signature may say](#what-a-signature-may-say)), and `verify-request` refuses every request. |
 
 ```json
@@ -364,9 +364,10 @@ Installed apps hold the new build until a notice names it, so do this right afte
 these from the root of this repository, after `npm run build`. Steps 20 and 21 need
 `vendor/nutflix-pear` at a commit that has nutflix-pear's `nutflix-runtime` notices (`--d
 nutflix-runtime`, the relay list and the rule below; `8a22082` is the first) and whose
-`RUNTIME_PRODUCTION_LINK` is the production link. `8a22082` itself still has it `null`, so a later,
-reviewed commit must set it (step 5 of "Once"). The commit this tree pins, `edd769c`, is older and
-refuses both steps: "--d takes one of nutflix-desktop, nfx".
+`RUNTIME_PRODUCTION_LINK` is the production link. The commit this tree pins, `9e34c5f`, has the
+notices and still has that constant `null`, so step 20 signs nothing ("RUNTIME_PRODUCTION_LINK is
+not set") until a later, reviewed nutflix-pear commit sets it and the submodule moves there (step
+5 of "Once").
 
 | #   | Who   | Command                                                                                                                                           |
 | --- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -387,7 +388,7 @@ wss://relay.nutflix.xyz   wss://relay.primal.net   wss://relay.ditto.pub
 ```
 
 That list is `RUNTIME_RELEASE_RELAYS` in `release-publish.mjs`, the relays the app reads
-(`RELEASE_NOTICE_RELAYS`). The pinned `edd769c` has neither it nor the rule below.
+(`RELEASE_NOTICE_RELAYS`).
 
 **Expect `relay.nutflix.xyz` to refuse it.** Its public NIP-11 document lists kinds
 38504, 20464, 5 and 25050, with `restricted_writes`, and the relay software answers any other kind

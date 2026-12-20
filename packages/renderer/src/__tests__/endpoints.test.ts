@@ -9,6 +9,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { NfxVideo } from '@sovit/core';
+import { encodeFrame } from '@nutflix-runtime/worker';
+import { WorkerRpc } from '@nutflix-runtime/worker/rpc';
 import { hyperdhtEndpoint } from '@sovit/seeder';
 import DHT from 'hyperdht';
 
@@ -17,6 +19,7 @@ import {
   MAX_CLAIMED_RENDITIONS,
   beaconOrigin,
   httpsOrigins,
+  hyperdhtClaim,
   hyperdhtEndpoints,
   narrowClaim,
   originClaim,
@@ -104,6 +107,125 @@ describe('hyperdhtEndpoints', () => {
       T,
     );
     expect(got).toMatchObject({ peers: [], seeders: 0, reachable: 0 });
+  });
+
+  // NFX-12 §2 (2026-11-26), NFX-18: a seeder that keeps what it watched names the renditions it
+  // serves. Absent still means every rendition.
+  it('counts what each seeder holds from its endpoint’s renditions', () => {
+    const [whole, partial, both] = [new Key(), new Key(), new Key()];
+    const got = hyperdhtEndpoints(
+      video,
+      [
+        beacon(whole, addr, [hyperdht(whole)], { createdAt: T - 1 }),
+        beacon(partial, addr, [{ ...hyperdht(partial), renditions: ['360p', '720p'] }], {
+          createdAt: T - 2,
+        }),
+        // Two endpoints of one seeder: it holds what they hold together, and is counted once.
+        beacon(
+          both,
+          addr,
+          [
+            { ...hyperdht(both), renditions: ['360p'] },
+            { ...hyperdht(both), renditions: ['1080p'] },
+          ],
+          { createdAt: T - 3 },
+        ),
+      ],
+      T,
+    );
+    expect(got.peers).toHaveLength(4);
+    expect(got).toMatchObject({ seeders: 3, reachable: 3 });
+    expect(got.held.seeders).toBe(3);
+    expect(got.held.all).toBe(1);
+    expect(new Map(got.held.named)).toEqual(
+      new Map([
+        ['360p', 2],
+        ['720p', 1],
+        ['1080p', 1],
+      ]),
+    );
+  });
+
+  it('counts a seeder with one whole endpoint as holding every rendition', () => {
+    const s = new Key();
+    const got = hyperdhtEndpoints(
+      video,
+      [beacon(s, addr, [{ ...hyperdht(s), renditions: ['360p'] }, hyperdht(s)])],
+      T,
+    );
+    expect(got.peers).toHaveLength(2);
+    expect(got.held).toEqual({ seeders: 1, all: 1, named: [] });
+  });
+
+  it('drops an id the worker would refuse; an endpoint left holding nothing is no peer', () => {
+    const [odd, none] = [new Key(), new Key()];
+    const kept = { ...hyperdht(odd), renditions: ['720p', 'bad\u0007id', 'x'.repeat(65)] };
+    const got = hyperdhtEndpoints(
+      video,
+      [
+        beacon(odd, addr, [kept], { createdAt: T - 1 }),
+        beacon(none, addr, [{ ...hyperdht(none), renditions: ['y'.repeat(65)] }], {
+          createdAt: T - 2,
+        }),
+      ],
+      T,
+    );
+    expect(got.peers.map((p) => p.peer)).toEqual([kept.peer]);
+    expect(got).toMatchObject({ seeders: 2, reachable: 1 });
+    expect(got.held).toEqual({ seeders: 1, all: 0, named: [['720p', 1]] });
+  });
+
+  it('gives the worker a `held` its own guard takes, whatever the beacons name', () => {
+    const seeders = Array.from({ length: 70 }, () => new Key());
+    const events = seeders.map((s, i) =>
+      beacon(
+        s,
+        addr,
+        [
+          i % 3 === 0
+            ? hyperdht(s)
+            : {
+                ...hyperdht(s),
+                renditions: Array.from({ length: 40 }, (_, n) => `r${String(i % 2)}-${String(n)}`),
+              },
+        ],
+        { createdAt: T - i },
+      ),
+    );
+    const got = hyperdhtEndpoints(video, events, T);
+    expect(got.reachable).toBe(70);
+    expect(got.held.seeders).toBe(64);
+    expect(got.held.named.length).toBe(32);
+    const args = {
+      sid: 'ab'.repeat(16),
+      video: `${NS}:video-one`,
+      root: 'cd'.repeat(32),
+      segs: 4,
+      peers: got.peers,
+      held: got.held,
+    };
+    // The worker's own check of a request: one it refuses never reaches the handler.
+    const reached: unknown[] = [];
+    const rpc = new WorkerRpc({
+      write: () => undefined,
+      handler: {
+        handle: (_m, a) => {
+          reached.push(a);
+          return Promise.reject(new Error('not run here'));
+        },
+      },
+      onFatal: () => undefined,
+    });
+    rpc.push(encodeFrame({ op: 'req', id: 1, m: 'nfx.play.open', a: args }));
+    expect(rpc.stats()).toMatchObject({ requests: 1, refused: 0 });
+    expect(reached).toEqual([args]);
+  });
+
+  it('hyperdhtClaim: absent is every rendition; a present list keeps the ids the worker takes', () => {
+    expect(hyperdhtClaim(undefined)).toBeNull();
+    expect(hyperdhtClaim(['360p', '720p'])).toEqual(['360p', '720p']);
+    expect(hyperdhtClaim(['a\nb', 'z'.repeat(64), 'z'.repeat(65)])).toEqual(['z'.repeat(64)]);
+    expect(hyperdhtClaim([])).toEqual([]);
   });
 
   it('reads only hyperdht endpoints: an https origin makes a seeder, not a peer', () => {

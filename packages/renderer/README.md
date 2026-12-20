@@ -21,8 +21,8 @@ that seeders serve over HTTPS, as nfxd does, through nfx's web player.
   NIP-11-aware search (`RelaySearchSupport`) and live beacon watch (`NfxBeaconWatch`: beacons are
   ephemeral, so they need a live subscription). The default relays are `wss://relay.nutflix.xyz`
   (the scoped relay) first, then two public relays, `wss://relay.primal.net` and
-  `wss://relay.ditto.pub`, each read and write. That is the desktop app's list at the pinned commit
-  without `relay.damus.io` and `nos.lol`.
+  `wss://relay.ditto.pub`, each read and write. Those two are the desktop app's list at the pinned
+  commit, which dropped `relay.damus.io` and `nos.lol` as this app had.
 - **Playback** (ADR decision 4 and its amendment of 2026-11-26). Verified beacons name two kinds
   of source this app uses (`src/adapter/endpoints.ts`): `t: 'hyperdht'` endpoints, which go to the
   worker's `nfx.play.open`, and `t: 'https'` origins (NFX-05 §6), which only nfx's web player
