@@ -1,6 +1,6 @@
 /**
- * The one app window. After nutflix-pear's `app-desktop/src/main/window.ts` (the submodule's
- * pinned commit). The security posture is written out as LITERALS in the constructor call, so a
+ * The one app window. After nutflix-pear's `app-desktop/src/main/window.ts` (at
+ * `edd769c`). The security posture is written out as LITERALS in the constructor call, so a
  * reviewer, and `window.test.ts`, can read it: context isolation on, the Chromium sandbox on, no
  * Node in the page, its workers or its subframes, no DevTools. `webSecurity` stays at its default
  * (on) and `webviewTag` at its default (off); neither is mentioned, so neither can be flipped by a

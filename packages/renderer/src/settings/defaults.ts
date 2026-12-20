@@ -1,7 +1,7 @@
 /**
  * The renderer's first-run settings. Adapted from nutflix-pear's `packages/app-web/src/settings/
  * defaults.ts` and the desktop app's `DEFAULT_SETTINGS` / `DEFAULT_NFX` (`app-desktop/src/host/
- * settings/settings.ts`), at the submodule's pinned commit, except the general relays below.
+ * settings/settings.ts`), at `edd769c`, except the general relays below.
  *
  * - **Relays:** the network's scoped relay `wss://relay.nutflix.xyz` first (manifests and beacons,
  *   NFX-04), then `relay.primal.net` and `relay.ditto.pub` (which answers NIP-50 search). The

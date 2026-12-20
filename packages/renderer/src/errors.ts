@@ -1,7 +1,7 @@
 /**
  * How the renderer's adapter fails: an `Error` whose `message` starts with `"<code>: "` and which
  * carries `.code`, the two things the screens classify by. Adapted from nutflix-pear's
- * `packages/app-web/src/errors.ts` (the submodule's pinned commit); `worker-down` is new.
+ * `packages/app-web/src/errors.ts` (at `edd769c`); `worker-down` is new.
  *
  * Messages never carry a relay's, a peer's or the worker's own words, only what this client
  * decided: a remote or worker-supplied string is never shown as an error.

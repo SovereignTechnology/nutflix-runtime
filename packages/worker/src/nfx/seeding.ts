@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/nfx/seeding.ts` (the submodule's pinned commit),
+ * nutflix-pear's `app-desktop/src/worker/nfx/seeding.ts` (at `edd769c`),
  * unchanged. Here `./seeds.ts` turns it on while the store holds a video of its network, and the
  * DHT node is the worker's own (`../net/dht-node.ts`).
  *

@@ -1,6 +1,6 @@
 /**
- * nutflix-pear's app-desktop/src/worker/__tests__/nfx-watch.test.ts (the submodule's pinned
- * commit), its helpers this package's (`./helpers/`, which re-export nutflix-pear's NFX test video).
+ * nutflix-pear's app-desktop/src/worker/__tests__/nfx-watch.test.ts (at
+ * `edd769c`), its helpers this package's (`./helpers/`, which re-export nutflix-pear's NFX test video).
  *
  * Slice 5d, without a network: `NfxWatchSession` over an in-memory fetcher (a segment that breaks
  * the plan fails the session, `close` deletes the spool and refuses waiting reads, the prefetch

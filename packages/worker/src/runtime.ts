@@ -1,6 +1,6 @@
 /**
  * What the runtime-neutral worker (`./host.ts`) needs from its runtime: the subset of
- * nutflix-pear's `worker/runtime.ts` (the submodule's pinned commit) this data plane uses. Bare's
+ * nutflix-pear's `worker/runtime.ts` (at `edd769c`) this data plane uses. Bare's
  * implementation is `./adapters/bare.ts` (bare-fs, bare-path, bare-http1); tests build a Node one
  * from `@sovit/seeder`'s `nodeFs` and node:http. Hashing and randomness are not here:
  * `./crypto.ts` (libsodium) loads under both runtimes.

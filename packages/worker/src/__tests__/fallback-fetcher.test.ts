@@ -1,6 +1,6 @@
 /**
- * nutflix-pear's app-desktop/src/worker/__tests__/nfx-fallback-fetcher.test.ts (the submodule's
- * pinned commit), unchanged.
+ * nutflix-pear's app-desktop/src/worker/__tests__/nfx-fallback-fetcher.test.ts (at
+ * `edd769c`), unchanged.
  *
  * Slice 5e-4: one session's fetchers across transports — iroh first, then HyperDHT (NFX-06 §6).
  * A file goes to the first that serves it, the others learn it, every reason is kept when none

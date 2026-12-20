@@ -1,6 +1,6 @@
 /**
  * The page's NIP-11 request, adapted from nutflix-pear's `packages/app-web/src/adapter/
- * relay-info.ts` (the submodule's pinned commit; unchanged but for this note): what core's `RelaySearchSupport` asks to learn whether a
+ * relay-info.ts` (at `edd769c`; unchanged but for this note): what core's `RelaySearchSupport` asks to learn whether a
  * relay answers NIP-50 search, so `search` goes only to relays that list it and stock relays are
  * matched in the page instead. Only the viewer's own relays are asked (the read relays and the
  * network's scoped relays), the hosts the page already holds WebSockets to. One GET with

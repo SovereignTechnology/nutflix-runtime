@@ -1,7 +1,7 @@
 /**
  * What this renderer's shell offers: the screens that list and play free NFX videos, and the
  * settings that matter to them. Modelled on nutflix-pear's `packages/app-web/src/shell/offer.ts`
- * (the submodule's pinned commit). Everything that needs a wallet, a signer, a seeder or Studio is
+ * (at `edd769c`). Everything that needs a wallet, a signer, a seeder or Studio is
  * left out, so nothing a viewer can reach calls a method the adapter rejects:
  *
  * - **Sidebar:** Home and Settings. Shorts, Subscriptions, Library, Studio and Wallet are not

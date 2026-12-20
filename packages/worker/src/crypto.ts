@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/crypto.ts` (the submodule's pinned commit), unchanged.
+ * nutflix-pear's `app-desktop/src/worker/crypto.ts` (at `edd769c`), unchanged.
  *
  * Hashing and randomness for the worker, over `sodium-native` (libsodium). The worker never
  * implements a hash itself (SECURITY.md): SHA-256 is libsodium's `crypto_hash_sha256_*`,

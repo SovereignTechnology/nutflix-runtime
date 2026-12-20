@@ -1,7 +1,7 @@
 /**
  * Where a play fetches from: the HyperDHT endpoints (`t: 'hyperdht'`, NFX-12 §2) and the HTTPS
  * origins (`t: 'https'`, NFX-05 §6) that seeders' live beacons name. Adapted from nutflix-pear's
- * `packages/app-web/src/adapter/endpoints.ts` (the submodule's pinned commit), which does the same
+ * `packages/app-web/src/adapter/endpoints.ts` (at `edd769c`), which does the same
  * for `https` origins, without its fallback origin: a play here uses only what beacons name.
  *
  * - **Which beacons count:** each must pass core's `parseBeacon` (signature, TTL, expiry, the `a`

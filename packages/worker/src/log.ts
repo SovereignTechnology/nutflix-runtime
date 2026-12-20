@@ -1,6 +1,6 @@
 /**
  * The worker's only output path (no `console.*` anywhere in this package): nutflix-pear's
- * `worker/log.ts` (the submodule's pinned commit) with this protocol's `log` event.
+ * `worker/log.ts` (at `edd769c`) with this protocol's `log` event.
  * `@sovit/seeder`'s redacting logger whose sink turns every record into a `log` event for the
  * host.
  *

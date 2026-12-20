@@ -1,6 +1,6 @@
 /**
  * An AppImage maker for Electron Forge, in this repository. After nutflix-pear's
- * `app-desktop/packaging/maker-appimage.ts` (the submodule's pinned commit), which says why no
+ * `app-desktop/packaging/maker-appimage.ts` (at `edd769c`), which says why no
  * published maker is used:
  *   - `pear-electron-forge-maker-appimage` (Holepunch) writes an `AppRun` that adds `--no-sandbox`
  *     on Ubuntu 24 and later by version (S2 read it from the built file). This `AppRun`

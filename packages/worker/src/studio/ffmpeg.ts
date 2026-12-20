@@ -1,6 +1,6 @@
 /**
- * Finding the SYSTEM ffmpeg, adapted from nutflix-pear's `app-desktop/src/worker/ffmpeg.ts` (the
- * submodule's pinned commit; ADR 0005 there: ffmpeg is not bundled). The first `ffmpeg` on `PATH`,
+ * Finding the SYSTEM ffmpeg, adapted from nutflix-pear's `app-desktop/src/worker/ffmpeg.ts` (at
+ * `edd769c`; ADR 0005 there: ffmpeg is not bundled). The first `ffmpeg` on `PATH`,
  * then in the usual package-manager directories (an app launched from a desktop often has a short
  * `PATH`), with an `ffprobe` beside it. Absolute directories only, so never the current directory.
  * "Works" means executable, and `ffmpeg -version` exits 0 within a few seconds.

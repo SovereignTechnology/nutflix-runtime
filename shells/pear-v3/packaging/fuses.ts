@@ -1,6 +1,6 @@
 /**
- * Electron fuses. After nutflix-pear's `app-desktop/packaging/fuses.ts` (the submodule's pinned
- * commit), with the two asar fuses left out: this app ships UNPACKED (`asar: false`), because
+ * Electron fuses. After nutflix-pear's `app-desktop/packaging/fuses.ts` (at
+ * `edd769c`), with the two asar fuses left out: this app ships UNPACKED (`asar: false`), because
  * `pear-runtime`'s `run()` spawns Bare from real file paths, and an asar archive breaks every
  * spawn (Holepunch's template says the same). `OnlyLoadAppFromAsar` and the embedded asar
  * integrity check would stop the app from starting, so they stay at Electron's default (off). The

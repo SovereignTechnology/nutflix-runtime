@@ -1,6 +1,6 @@
 /**
  * The renderer's settings, kept in Web Storage under one key. Adapted from nutflix-pear's
- * `packages/app-web/src/settings/store.ts` (the submodule's pinned commit). This is the one
+ * `packages/app-web/src/settings/store.ts` (at `edd769c`). This is the one
  * module of this package that may name a browser storage API. Nothing secret is stored: relays,
  * the theme and two playback preferences.
  *

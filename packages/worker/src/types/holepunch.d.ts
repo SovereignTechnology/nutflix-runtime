@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `packages/seeder/src/types/holepunch.d.ts` (the submodule's pinned commit),
+ * nutflix-pear's `packages/seeder/src/types/holepunch.d.ts` (at `edd769c`),
  * extended with what this worker uses beyond the seeder: `Corestore.createKeyPair`, the DHT
  * node's `address()` and bind `port`, the testnet's bind host, and `sodium-native` (as
  * nutflix-pear's `app-desktop/src/worker/types/holepunch.d.ts` declares them).

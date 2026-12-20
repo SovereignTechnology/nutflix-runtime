@@ -1,6 +1,6 @@
 /**
- * Copied from nutflix-pear's `packages/app-web/src/adapter/__tests__/images.test.ts` (the
- * submodule's pinned commit), for the copy of `images.ts` this package carries. `Images` on its own: the magic numbers it takes, the bounded cache (the oldest URL revoked
+ * Copied from nutflix-pear's `packages/app-web/src/adapter/__tests__/images.test.ts` (at
+ * `edd769c`), for the copy of `images.ts` this package carries. `Images` on its own: the magic numbers it takes, the bounded cache (the oldest URL revoked
  * first, never the one just made), one request per hash at a time.
  */
 import { describe, expect, it } from 'vitest';

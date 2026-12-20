@@ -1,6 +1,6 @@
 /**
- * `image()` in the page. Adapted from nutflix-pear's `packages/app-web/src/adapter/images.ts` (the
- * submodule's pinned commit; only the error type and the import paths differ). "Shows images only
+ * `image()` in the page. Adapted from nutflix-pear's `packages/app-web/src/adapter/images.ts` (at
+ * `edd769c`; only the error type and the import paths differ). "Shows images only
  * when they match a hash their publisher signed". An image is fetched only when its publisher signed its sha256, and handed to the
  * screens only as a `blob:` URL of bytes that match it, so the page's CSP can keep `img-src` to
  * `blob:` and no unchecked byte reaches an `<img>`.

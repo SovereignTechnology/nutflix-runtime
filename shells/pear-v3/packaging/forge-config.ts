@@ -1,7 +1,7 @@
 /**
  * The Electron Forge configuration, registered by `scripts/package.ts` for the staged app
  * directory (Forge's virtual-config API): the staged tree carries no config of its own. After
- * nutflix-pear's `app-desktop/packaging/forge-config.ts` (the submodule's pinned commit).
+ * nutflix-pear's `app-desktop/packaging/forge-config.ts` (at `edd769c`).
  *
  * Targets: Linux `Nutflix.AppImage` (the in-repo maker, pinned runtime + mksquashfs), macOS
  * `Nutflix.app` (Forge's package step; there is no maker), Windows `Nutflix.msix`

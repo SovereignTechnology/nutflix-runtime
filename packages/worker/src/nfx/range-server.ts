@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/nfx/range-server.ts` (the submodule's pinned commit),
+ * nutflix-pear's `app-desktop/src/worker/nfx/range-server.ts` (at `edd769c`),
  * its semantics unchanged but for one bound: the link is a plain string here (app-desktop's
  * `LoopbackLink` type stays there), the helpers the origin shares (`parseRange`, `answer`,
  * `write`, `rangeHeader`) are exported, and at most `MAX_RANGE_RESPONSES` responses run at once.

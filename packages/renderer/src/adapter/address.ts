@@ -1,6 +1,6 @@
 /**
- * Adapted from nutflix-pear's `packages/app-web/src/adapter/address.ts` (the submodule's pinned
- * commit). NFX addresses as this client takes them from a link, a screen or a relay: canonical (NFX-02 §2,
+ * Adapted from nutflix-pear's `packages/app-web/src/adapter/address.ts` (at
+ * `edd769c`). NFX addresses as this client takes them from a link, a screen or a relay: canonical (NFX-02 §2,
  * core's `parseATag`, written back the same) and on the one network this build speaks.
  */
 import type { NfxAddress } from '@sovit/core';

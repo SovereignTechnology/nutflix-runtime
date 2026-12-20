@@ -4,7 +4,7 @@
  * the author, the `d` tag, the event's id and Schnorr signature (`nostr-tools`, no crypto of our
  * own), and the notice's own fields.
  *
- * The shape is nutflix-pear's (`scripts/release-manifest.mjs`, at the submodule's pinned commit)
+ * The shape is nutflix-pear's (`scripts/release-manifest.mjs`, at `edd769c`)
  * with one tag more, the build's versioned link:
  *
  *   ["d", "nutflix-runtime"]

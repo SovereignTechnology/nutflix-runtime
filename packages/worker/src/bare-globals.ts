@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/bare-globals.ts` (the submodule's pinned commit); `./main.ts`
+ * nutflix-pear's `app-desktop/src/worker/bare-globals.ts` (at `edd769c`); `./main.ts`
  * is the entry here. One addition: `crypto.getRandomValues`, which Bare does not have and
  * `nostr-tools` needs to sign (BIP-340 auxiliary randomness) and to encrypt NIP-46 (NIP-44 nonces).
  * It is libsodium's CSPRNG, installed before those modules load.

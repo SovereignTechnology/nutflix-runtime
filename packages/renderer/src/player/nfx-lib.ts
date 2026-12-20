@@ -2,7 +2,7 @@
  * The part of nfx's web player library (`web/player/src/lib.ts`, its types in `api.ts`) this
  * renderer calls, at the commit `nfx-web.lock` pins. The session is written against this
  * interface, so the tests pass a fake and the real library is loaded once, by `./load.ts`.
- * After nutflix-pear's `packages/app-web/src/nfx-lib.ts` (the submodule's pinned commit), plus
+ * After nutflix-pear's `packages/app-web/src/nfx-lib.ts` (at `edd769c`), plus
  * `remoteCandidates`, which is what lets a desktop renderer use this mesh at all (ADR 0001
  * decision 5).
  *

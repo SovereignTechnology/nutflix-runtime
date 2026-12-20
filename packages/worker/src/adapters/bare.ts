@@ -1,6 +1,6 @@
 /**
- * The Bare runtime for the worker: nutflix-pear's `app-desktop/src/worker/adapters/bare.ts` (the
- * submodule's pinned commit), cut to what this worker uses: `bareSeederFs`, `bareHttpServer` and
+ * The Bare runtime for the worker: nutflix-pear's `app-desktop/src/worker/adapters/bare.ts` (at
+ * `edd769c`), cut to what this worker uses: `bareSeederFs`, `bareHttpServer` and
  * its process runner (`transcode/bare-process-runner.ts` there, here bounded and with a minimal
  * environment), plus `rmTree`, a 0600 file writer and a relay socket on `bare-ws`. The state
  * files, the iroh helper and the DLEQ thread stay behind (iroh and the Rust helper are not this

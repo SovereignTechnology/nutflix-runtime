@@ -1,6 +1,6 @@
 /**
  * The worker's one HyperDHT node, adapted from nutflix-pear's `app-desktop/src/worker/net/
- * peer-node.ts` (the submodule's pinned commit) and the own-DHT part of its `nfx/watching.ts`.
+ * peer-node.ts` (at `edd769c`) and the own-DHT part of its `nfx/watching.ts`.
  * There a `PeerNode` owned a Hyperswarm for the legacy seeder (Corestore replication, `pay/1`),
  * and free NFX play dialed from a DHT node of its own when there was no swarm. This app has no
  * legacy swarm (ADR 0001 §7: no paid Hyperblobs), so what is kept is that node: NFX-12 dials

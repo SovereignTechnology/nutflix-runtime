@@ -1,6 +1,6 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/nfx/fallback-fetcher.ts` (the submodule's pinned
- * commit), unchanged. Here the fetchers are this node's own store first, then NFX-12's HyperDHT
+ * nutflix-pear's `app-desktop/src/worker/nfx/fallback-fetcher.ts` (at
+ * `edd769c`), unchanged. Here the fetchers are this node's own store first, then NFX-12's HyperDHT
  * (`./watching.ts`); there it put iroh first.
  *
  * One play session's sources across transports (slice 5e-4): iroh first, then NFX-12's HyperDHT

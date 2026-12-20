@@ -1,6 +1,6 @@
 /**
- * The Bare worker entry, after nutflix-pear's `app-desktop/src/worker/entry.ts` (the submodule's
- * pinned commit). A shell starts it with `pear-runtime`'s `run()` (Pear v3) or `bare-sidecar`;
+ * The Bare worker entry, after nutflix-pear's `app-desktop/src/worker/entry.ts` (at
+ * `edd769c`). A shell starts it with `pear-runtime`'s `run()` (Pear v3) or `bare-sidecar`;
  * both hand it `Bare.IPC`, the host duplex.
  *
  * The FIRST import installs `bare-encoding`'s `TextEncoder`/`TextDecoder` as globals (Bare has

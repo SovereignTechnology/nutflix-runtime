@@ -1,7 +1,7 @@
 /**
  * What the packaged app is called, and where its pieces live. One place, so the Forge config, the
  * makers, the staging step, the layout check and the smoke test agree. After nutflix-pear's
- * `app-desktop/packaging/identity.ts` (the submodule's pinned commit), for this app.
+ * `app-desktop/packaging/identity.ts` (at `edd769c`), for this app.
  */
 
 export const APP = {

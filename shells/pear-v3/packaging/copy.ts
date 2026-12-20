@@ -1,7 +1,7 @@
 /**
  * Copying the runtime closure into the staged tree: the small, pure pieces of `stage.ts`, apart
  * from it so that the tests can read them. After nutflix-pear's `app-desktop/packaging/stage.ts`
- * (the submodule's pinned commit): `copyPackage`, `npmFilter`, `workspaceFilter`, `normalizeModes`.
+ * (at `edd769c`): `copyPackage`, `npmFilter`, `workspaceFilter`, `normalizeModes`.
  */
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,6 +1,6 @@
 /**
  * The worker's NFX play sessions, adapted from nutflix-pear's `app-desktop/src/worker/nfx/
- * watching.ts` (the submodule's pinned commit): `nfx.play.open` / `nfx.play.close`, one session
+ * watching.ts` (at `edd769c`): `nfx.play.open` / `nfx.play.close`, one session
  * each, sharing one `NfxPeerPool` (a connection per seeder, `./hyperdht-fetcher.ts`), one
  * `NfxRangeServer` and one `NfxOriginServer`.
  *

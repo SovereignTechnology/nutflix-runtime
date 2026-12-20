@@ -1,6 +1,6 @@
 /**
  * The page's address ⇄ the shell's route. Adapted from nutflix-pear's `packages/app-web/src/shell/
- * routes.ts` (the submodule's pinned commit; only the network constant differs). `@sovit/ui`'s router keeps its own history in
+ * routes.ts` (at `edd769c`; only the network constant differs). `@sovit/ui`'s router keeps its own history in
  * memory; the page mirrors the route it shows into the URL's hash, so a video can be linked to and
  * a reload lands where it was:
  *

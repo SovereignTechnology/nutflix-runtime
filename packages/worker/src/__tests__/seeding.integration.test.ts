@@ -1,6 +1,6 @@
 /**
- * nutflix-pear's app-desktop/src/worker/__tests__/nfx-seeding.integration.test.ts (the
- * submodule's pinned commit), unchanged.
+ * nutflix-pear's app-desktop/src/worker/__tests__/nfx-seeding.integration.test.ts (at
+ * `edd769c`), unchanged.
  *
  * Slice 5b: the worker's NFX-12 seeding over a local hyperdht testnet. It serves while on and only
  * then, names its listener in a beacon endpoint whose `bind` verifies for the seeder's key, and a

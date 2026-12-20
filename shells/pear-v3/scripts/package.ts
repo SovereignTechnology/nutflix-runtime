@@ -1,8 +1,8 @@
 /**
  * The packaging driver: stages the app (`packaging/stage.ts`), registers the Forge config for the
  * staged directory and runs Electron Forge. Everything lands under `shells/pear-v3/out/`
- * (gitignored). After nutflix-pear's `app-desktop/packaging/cli.ts` (the submodule's pinned
- * commit). Needs `npm ci --ignore-scripts && npm run build` first (the worker's and the
+ * (gitignored). After nutflix-pear's `app-desktop/packaging/cli.ts` (at
+ * `edd769c`). Needs `npm ci --ignore-scripts && npm run build` first (the worker's and the
  * workspace packages' `dist/`).
  *
  *   node scripts/package.ts stage   [--platform p] [--arch a] [--out dir]

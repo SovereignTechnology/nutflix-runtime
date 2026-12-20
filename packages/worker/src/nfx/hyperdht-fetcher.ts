@@ -1,6 +1,6 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/nfx/hyperdht-fetcher.ts` (the submodule's pinned
- * commit), unchanged. In this worker the pool also serves `nfx.seed.start` (`./seeds.ts`).
+ * nutflix-pear's `app-desktop/src/worker/nfx/hyperdht-fetcher.ts` (at
+ * `edd769c`), unchanged. In this worker the pool also serves `nfx.seed.start` (`./seeds.ts`).
  *
  * An `NfxFetcher` over NFX-12 (HyperDHT + `nfx/files/1`, ADR 0020 slice 5d): whole files from the
  * seeders a host found in verified beacons, tried in the order given.

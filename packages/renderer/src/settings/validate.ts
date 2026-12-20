@@ -1,6 +1,6 @@
 /**
  * The renderer's settings checks: what a `Partial<Settings>` patch may hold here. Adapted from
- * nutflix-pear's `packages/app-web/src/settings/validate.ts` (the submodule's pinned commit),
+ * nutflix-pear's `packages/app-web/src/settings/validate.ts` (at `edd769c`),
  * itself the web counterpart of the desktop app's `isSettingsPatch`. The URL rules are the desktop
  * guards' own, so a relay one app accepts the other does too. Differences from the web's:
  *

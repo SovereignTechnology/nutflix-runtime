@@ -543,7 +543,7 @@ The AppImage carries this repository's patched type-2 runtime
 | `scripts/pear-install.ts`, `scripts/pear-ci/` | the install job |
 | `scripts/prompt-proof*.ts` | the Electron proof of the prompt window and the loopback guard |
 
-Adapted from nutflix-pear (the submodule's pinned commit): `window.ts`, `security.ts`, `csp.ts`,
+Adapted from nutflix-pear (at `edd769c`): `window.ts`, `security.ts`, `csp.ts`,
 `app-protocol.ts`, `schemes.ts` from `app-desktop/src/main/`; `fuses.ts`, `maker-appimage.ts`,
 `layout.ts`, `stage.ts`, `forge-config.ts` and the driver from `app-desktop/packaging/`; the closure
 is imported from there unchanged. The MSIX settings and the Windows SDK lookup are Holepunch's

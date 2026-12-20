@@ -1,6 +1,6 @@
 /**
- * Host ⇄ worker framing: nutflix-pear's `app-desktop/src/ipc/framing.ts` (the submodule's pinned
- * commit), unchanged but for the frame cap. A 4-byte big-endian payload length, then that many
+ * Host ⇄ worker framing: nutflix-pear's `app-desktop/src/ipc/framing.ts` (at
+ * `edd769c`), unchanged but for the frame cap. A 4-byte big-endian payload length, then that many
  * bytes of UTF-8 JSON. The pear-runtime/bare-sidecar IPC pipe is a byte stream with no
  * message boundaries, so every message is framed.
  *

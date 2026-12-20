@@ -1,6 +1,6 @@
 /**
  * Window-level and process-level security controls. After nutflix-pear's `app-desktop/src/main/
- * security.ts` (the submodule's pinned commit); what differs is named in the comments.
+ * security.ts` (at `edd769c`); what differs is named in the comments.
  *
  *   - `hardenWebContents`, installed for EVERY webContents from `web-contents-created`:
  *     `window.open` is denied always; navigation, redirects and `<webview>` are cancelled (the app

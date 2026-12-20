@@ -1,6 +1,6 @@
 /**
- * Test-only, adapted from nutflix-pear's `packages/app-web/src/__tests__/support/nfx.ts` (the
- * submodule's pinned commit): really signed NFX manifests (kind 38504) and beacons (kind 20464),
+ * Test-only, adapted from nutflix-pear's `packages/app-web/src/__tests__/support/nfx.ts` (at
+ * `edd769c`): really signed NFX manifests (kind 38504) and beacons (kind 20464),
  * per-relay fake relays (core's `FakeRelayPool`, one per URL, every query on record), and a
  * renderer adapter wired to them, to fake NIP-11 documents and to a fake worker. Beacons name
  * HyperDHT endpoints, bound by `@sovit/seeder`'s own `hyperdhtEndpoint`. Secret keys exist only

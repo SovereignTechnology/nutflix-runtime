@@ -1,6 +1,6 @@
 /**
  * `app://nutflix/…` serves the renderer's static files and nothing else. After nutflix-pear's
- * `app-desktop/src/main/app-protocol.ts` (the submodule's pinned commit), with the CSP handed in
+ * `app-desktop/src/main/app-protocol.ts` (at `edd769c`), with the CSP handed in
  * (`csp.ts`) instead of imported.
  *
  * Only `GET`/`HEAD`, only host `nutflix`, only the files the renderer build writes (`APP_FILES`),

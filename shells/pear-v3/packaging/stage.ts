@@ -1,6 +1,6 @@
 /**
  * The staging step: one directory that IS the app (`resources/app/` after Forge copies it).
- * After nutflix-pear's `app-desktop/packaging/stage.ts` (the submodule's pinned commit), much
+ * After nutflix-pear's `app-desktop/packaging/stage.ts` (at `edd769c`), much
  * smaller: no host process, no prompt window, no DLEQ thread.
  *
  *   package.json          name, productName, version, `main`; `devDependencies.electron` only

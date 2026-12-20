@@ -1,6 +1,6 @@
 /**
  * The ambient `Bare` global, as far as `../main.ts` uses it: nutflix-pear's
- * `app-desktop/src/types/bare.d.ts` (the submodule's pinned commit), read there from the Bare
+ * `app-desktop/src/types/bare.d.ts` (at `edd769c`), read there from the Bare
  * runtime itself (`bare-sidecar`'s prebuilt, Bare 1.31).
  *
  * Both launchers this worker has give it the same pipe: `bare-sidecar` (nutflix-pear) and

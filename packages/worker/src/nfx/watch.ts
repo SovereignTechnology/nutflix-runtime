@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `app-desktop/src/worker/nfx/watch.ts` (the submodule's pinned commit), its
+ * nutflix-pear's `app-desktop/src/worker/nfx/watch.ts` (at `edd769c`), its
  * semantics unchanged: only its imports of app-desktop's IPC types are this package's own
  * (`../protocol.ts`, `../errors.ts`, `../guards.ts`).
  *

@@ -4,7 +4,7 @@
  * WebSocket, with video fetched by the worker over HyperDHT, or by nfx's web player from the
  * `https` origins beacons name (nfxd's), and, where the probe passed and the viewer has not
  * switched it off, traded over a WebRTC mesh. Modelled on nutflix-pear's
- * `packages/app-web/src/adapter/web-adapter.ts` (the submodule's pinned commit). What each call
+ * `packages/app-web/src/adapter/web-adapter.ts` (at `edd769c`). What each call
  * does here:
  *
  * | Calls | Here |

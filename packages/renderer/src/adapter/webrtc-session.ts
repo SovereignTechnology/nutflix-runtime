@@ -1,7 +1,7 @@
 /**
  * A free NFX play through nfx's web player (ADR 0001 decision 4): an `element` source whose
  * `attach(el)` hands the screen's `<video>` to the library. After nutflix-pear's
- * `packages/app-web/src/adapter/session.ts` (the submodule's pinned commit).
+ * `packages/app-web/src/adapter/session.ts` (at `edd769c`).
  *
  * - **Origins**, tried in this order: the worker's loopback origin, when the worker has a session
  *   for this play (it has HyperDHT seeders, or holds the video), then the `https` origins of

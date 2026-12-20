@@ -1,4 +1,4 @@
-// nutflix-pear's app-desktop/src/ipc/__tests__/codec.test.ts (the submodule's pinned commit).
+// nutflix-pear's app-desktop/src/ipc/__tests__/codec.test.ts (at `edd769c`).
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 

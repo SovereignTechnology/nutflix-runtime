@@ -1,7 +1,7 @@
 /**
  * The renderer's shell (ADR 0001 decision 3): `@sovit/ui`'s shell over the runtime adapter with
- * this app's offer. After nutflix-pear's `packages/app-web/src/__tests__/main.test.tsx` (the
- * submodule's pinned commit). Nothing a viewer can reach needs what the adapter rejects: Shorts,
+ * this app's offer. After nutflix-pear's `packages/app-web/src/__tests__/main.test.tsx` (at
+ * `edd769c`). Nothing a viewer can reach needs what the adapter rejects: Shorts,
  * Subscriptions, Library, Studio and Wallet are not in the sidebar and their routes show Home, Home
  * lists the Network and Tags feeds, Settings shows Appearance, Playback, Relays and NFX. A
  * stranger's title and description render as text, and a click on a link never navigates.

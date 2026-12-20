@@ -1,5 +1,5 @@
 /**
- * nutflix-pear's `app-desktop/src/ipc/codec.ts` (the submodule's pinned commit), unchanged.
+ * nutflix-pear's `app-desktop/src/ipc/codec.ts` (at `edd769c`), unchanged.
  *
  * Byte ⇄ text codecs for the IPC layer that need NO globals beyond `Uint8Array`: Bare 1.31
  * has no `TextEncoder`/`TextDecoder` (verified against the bare-sidecar prebuilt, see

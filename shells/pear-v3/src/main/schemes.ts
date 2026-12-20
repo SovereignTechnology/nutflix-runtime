@@ -1,6 +1,6 @@
 /**
  * The one privileged scheme and the app origin. After nutflix-pear's `app-desktop/src/main/
- * schemes.ts` (the submodule's pinned commit), without its second scheme: media comes straight
+ * schemes.ts` (at `edd769c`), without its second scheme: media comes straight
  * from the worker's loopback server (the renderer's policy allows `http://127.0.0.1:*` only), so
  * main proxies nothing. `registerSchemesAsPrivileged` must run before `app.ready`. The scheme is
  * standard (a real origin, so the policy's `'self'` means these files), secure (a secure context)

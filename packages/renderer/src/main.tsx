@@ -1,7 +1,7 @@
 /**
  * The renderer's entry: `@sovit/ui`'s shell over `RuntimeNetworkAdapter`, with this app's offer
  * (`RUNTIME_OFFER`) and the route mirrored into the page's hash (`./shell/routes.ts`). Modelled on
- * nutflix-pear's `packages/app-web/src/main.tsx` (the submodule's pinned commit).
+ * nutflix-pear's `packages/app-web/src/main.tsx` (at `edd769c`).
  *
  * The worker is reached only through the `WorkerPipe` the shell passes in. Nostr runs here, over
  * the browser's WebSocket: the catalogue, NIP-11-aware search and the live beacon watch are
