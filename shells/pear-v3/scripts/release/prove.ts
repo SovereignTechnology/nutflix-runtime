@@ -76,6 +76,7 @@ import {
   assertCommit,
   downloadArtifact,
   makeGhApi,
+  ownRunRefusal,
   parseRunId,
   runArtifacts,
   verifyMainRun,
@@ -186,7 +187,7 @@ export async function prove(o: { target: TargetName; work: string }): Promise<nu
       await expectRefusal(
         'this run, as a release build',
         refusedHere,
-        /triggered by "pull_request"|has not completed/,
+        ownRunRefusal(process.env['GITHUB_EVENT_NAME']),
       );
       const listing = (await github.get(
         `repos/${RELEASE_REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1`,

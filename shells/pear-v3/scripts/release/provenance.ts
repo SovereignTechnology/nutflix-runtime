@@ -152,6 +152,20 @@ export async function verifyMainRun(api: GitHubApi, run: number, commit: string)
     no(`${commit} is not in ${RELEASE_BRANCH}'s history (compare says ${String(c['status'])})`);
 }
 
+/**
+ * Why `verifyMainRun` must refuse the run a CI job is itself part of. A push to main is a release
+ * build in every respect but one: it is still going. Every other trigger (a pull request, the
+ * weekly schedule, a manual dispatch) is not a push. The release proof holds the refusal to this
+ * one reason, so a run refused for anything else fails the proof.
+ */
+export function ownRunRefusal(event: string | undefined): RegExp {
+  if (event === undefined || !/^[a-z_]+$/.test(event))
+    return refuse('GITHUB_EVENT_NAME must name the event that triggered this run');
+  return event === 'push'
+    ? /is not a release build: it has not completed/
+    : new RegExp(`is not a release build: it was triggered by "${event}", not a push`);
+}
+
 async function askList(api: GitHubApi, path: string): Promise<Record<string, unknown>[]> {
   let v: unknown;
   try {
