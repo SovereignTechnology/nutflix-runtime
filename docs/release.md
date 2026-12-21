@@ -18,7 +18,9 @@ The tool never reads, stores or prints a signing key. Multisig keys stay in each
 alias release='node shells/pear-v3/scripts/release/cli.ts'   # from the repository root
 ```
 
-It needs Node 22.18 or later, the [`gh` CLI](https://cli.github.com/) signed in to github.com (it
+It needs Node 22.22.2 or later on 22.x, 24.15.0 or later on 24.x, or Node 26 or later (node-gyp 13,
+which brings tar 8, accepts nothing else, and `.npmrc` sets `engine-strict`), the
+[`gh` CLI](https://cli.github.com/) signed in to github.com (it
 reads the GitHub API and downloads artifacts; the tool always asks github.com, whatever `GH_HOST`
 says, and never sees the token), `unzip`, `unsquashfs` (the
 `squashfs-tools` package) and Linux or macOS: a Windows file system cannot keep a macOS bundle's

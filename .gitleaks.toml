@@ -1,0 +1,162 @@
+# gitleaks config: the default rules plus named exceptions (repo-scan 2026-12, R-15).
+# Each allowlist needs all of: its rule, its exact files (anchored at the repo root), and the shape
+# of what it allows, named exactly: the field and the surrounding text (condition AND). Each value
+# in it is pinned to the approved values: their exact length and their first and last two
+# characters, so a replacement of the same shape still fails (about 1 in 10^7 by chance). Only
+# those 4 characters of each value are copied here, never a whole value. A new key name, a new
+# value, a real secret anywhere else, or another rule's hit in these files still fails the scan.
+# Most blocks test the whole line (regexTarget "line"; it is handed over with its line breaks, hence
+# \s* inside ^ and $). The spike logs' JSON lines carry several keys each, so that block tests each
+# finding's own match text instead (regexTarget "match"): a key=value pair, never the whole line.
+# Every value allowed is public: Pear drive, discovery, content and blobs keys (z-base-32, 52
+# characters), spec examples, test vectors, fake tokens, or a file name.
+# vendor/nutflix-pear is a submodule; its blocks mirror nutflix-pear's own .gitleaks.toml.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "spike run logs, JSON lines: public Pear keys (z-base-32) and a discovery key (hex) printed by pear stage/seed/info/touch"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+paths = [
+  '''^spikes/s1-pear-v2/results/(job21563|job21638|job21640|gh-137204115361-gui)\.txt$''',
+  '''^spikes/s2-pear-v3/results/(run-kata-job21644-full|run-full2-to-install|run-kata-job21637-install-timeout|run-probe)\.txt$''',
+]
+regexes = [
+  '''^(key|driveKey|discoveryKey|contentKey)": ?"(?:pz[13-9a-km-uw-z]{48}6o|4n[13-9a-km-uw-z]{48}bo|sm[13-9a-km-uw-z]{48}gy|qn[13-9a-km-uw-z]{48}bo|fw[13-9a-km-uw-z]{48}ky|ye[13-9a-km-uw-z]{48}jy|bw[13-9a-km-uw-z]{48}wy|ew[13-9a-km-uw-z]{48}4y|h9[13-9a-km-uw-z]{48}zy|xh[13-9a-km-uw-z]{48}po|3g[13-9a-km-uw-z]{48}4o|mo[13-9a-km-uw-z]{48}xy|ok[13-9a-km-uw-z]{48}7y)"$''',
+  '''^discoveryKey":"(?:2d[0-9a-f]{60}70|98[0-9a-f]{60}86)"$''',
+]
+
+[[allowlists]]
+description = "spike run logs, text lines: the drive, discovery and blobs keys pear info prints, and a swarm-join trace"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^spikes/s1-pear-v2/results/(job21563|job21638|job21640|gh-137204115361-gui)\.txt$''',
+  '''^spikes/s2-pear-v3/results/(run-kata-job21644-full|run-full2-to-install|run-kata-job21637-install-timeout|run-probe)\.txt$''',
+]
+regexes = [
+  '''^\s*(Drive|Discovery|Blobs) Key: +(?:sm[13-9a-km-uw-z]{48}gy|kc[13-9a-km-uw-z]{48}ay|fw[13-9a-km-uw-z]{48}ky|bw[13-9a-km-uw-z]{48}wy|ye[13-9a-km-uw-z]{48}jy|ew[13-9a-km-uw-z]{48}4y|xh[13-9a-km-uw-z]{48}po|h9[13-9a-km-uw-z]{48}zy|3g[13-9a-km-uw-z]{48}4o|ok[13-9a-km-uw-z]{48}7y|mo[13-9a-km-uw-z]{48}xy)\s*$''',
+  '''^\s*S1: +- Swarm join dkey of: pz[13-9a-km-uw-z]{48}6o \[\+[0-9.]+ms\]\s*$''',
+]
+
+[[allowlists]]
+description = "the pear-v2 shell's pin of the public Pear platform key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^shells/pear-v2/src/shared/pins\.ts$''']
+regexes = ['''^\s*key: 'pz[13-9a-km-uw-z]{48}6o',\s*$''']
+
+[[allowlists]]
+description = "spike scripts: the public Pear keys of the pear v2 release line and npm pear@3.0.0's PEAR_KEY"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^spikes/s1-pear-v2/(mirror-release-line|find-v2-length)\.js$''']
+regexes = [
+  '''^\s*const V3_KEY = 'sm[13-9a-km-uw-z]{48}gy' // npm pear@3\.0\.0 pear\.js PEAR_KEY\s*$''',
+  '''^\s*const \[SRC, DST, LEN, FORK = '0', KEY = 'pz[13-9a-km-uw-z]{48}6o'\] = process\.argv\.slice\(2\)\s*$''',
+]
+
+[[allowlists]]
+description = "vendored nutflix-pear: NIP-44 copy: the spec's example conversation keys"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/docs/vendor/NIP-44\.md$''']
+regexes = [
+  '''^\s*"conversation_key": "c4[0-9a-f]{60}2d",?\s*$''',
+  '''^\s*conversation_key: c4[0-9a-f]{60}2d\s*$''',
+]
+
+[[allowlists]]
+description = "vendored nutflix-pear: NIP-60 copy: the spec's example proof secret (base64, 32 bytes)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/docs/vendor/NIP-60\.md$''']
+regexes = ['''^\s*"secret": "z\+[A-Za-z0-9+/]{39}Pg=",?\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: NUT-00 and NUT-03 copies: the specs' example proof secrets"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/docs/vendor/NUT-0[03]\.md$''']
+regexes = ['''^\s*"secret": "(?:40[0-9a-f]{60}37|fe[0-9a-f]{60}be)",?\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: NUT-13 test vectors: the derived secrets secret_0 to secret_4"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/docs/vendor/NUT-13-tests\.md$''']
+regexes = ['''^\s*"secret_[0-4]": "(?:48[0-9a-f]{60}ae|8f[0-9a-f]{60}70|bc[0-9a-f]{60}c8|59[0-9a-f]{60}bf|57[0-9a-f]{60}a0|db[0-9a-f]{60}98|b7[0-9a-f]{60}2e|78[0-9a-f]{60}f5|09[0-9a-f]{60}e5|5e[0-9a-f]{60}ef)",?\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: the NFX mesh-signal vectors copied from nutflix: hex keys under secret_keys_DO_NOT_USE, room secrets, NIP-44 reference conversation keys"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/docs/vendor/nfx-test-vectors/mesh-signal\.json$''']
+regexes = ['''^\s*"(conversation_key|chacha_key|hmac_key|secret)": "(?:14[0-9a-f]{60}24|33[0-9a-f]{60}59|09[0-9a-f]{60}ad|32[0-9a-f]{60}cf|3d[0-9a-f]{60}f1|8b[0-9a-f]{60}ba|a1[0-9a-f]{60}54|f1[0-9a-f]{60}76|02[0-9a-f]{60}c4|c4[0-9a-f]{60}2d|ca[0-9a-f]{60}42|36[0-9a-f]{60}81)",?\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: desktop tests: fake media-link tokens"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/packages/app-desktop/src/main/__tests__/(host-link|main-wiring)\.test\.ts$''']
+regexes = [
+  '''^\s*token: 'to[a-z0-9]{15}ef',\s*$''',
+  '''^\s*\{ kind: 'media-link', token: 'to[a-z0-9]{15}ef', url: 'http://(10\.0\.0\.1|127\.0\.0\.1):1/x' \},\s*$''',
+  '''^\s*old\.emit\('message', \{ kind: 'media-link', token: 'to[a-z0-9]{15}ef', url: null \}\);\s*$''',
+]
+
+[[allowlists]]
+description = "vendored nutflix-pear: desktop media test: a fake media-link token"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/packages/app-desktop/src/main/__tests__/media\.test\.ts$''']
+regexes = ['''^\s*const TOKEN = 'to[a-z0-9]{15}ef';\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: worker hygiene test: a sample Cashu token"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/packages/app-desktop/src/worker/__tests__/hygiene\.test\.ts$''']
+regexes = ['''^\s*const token = 'cashuBo2[A-Za-z0-9]{35}20';\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: wallet seed test: a public keyset id"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/packages/core/src/wallet/__tests__/seed\.test\.ts$''']
+regexes = ['''^\s*keysetId: '01[0-9a-f]{62}6a',\s*$''']
+
+[[allowlists]]
+description = "vendored nutflix-pear: dev-only DLEQ self-check: public NUT-12 vectors from core's TestMint under a .invalid mint URL"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/packages/app-desktop/src/worker/dev/dleq-selfcheck\.ts$''']
+regexes = [
+  '''^\s*const KEYSET_ID = '01[0-9a-f]{62}30';\s*$''',
+  '''^\s*key: '(?:03[0-9a-f]{62}52|02[0-9a-f]{62}61)',\s*$''',
+  '''^\s*secret: '(?:9c[0-9a-f]{60}d5|12[0-9a-f]{60}37|e8[0-9a-f]{60}78)',\s*$''',
+]
+
+[[allowlists]]
+description = "vendored nutflix-pear: a doc comment that names the file nip60-wallet.ts, which the rule reads as a value; only that comment line"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^vendor/nutflix-pear/packages/core/src/wallet/nip60-journal\.ts$''']
+regexes = ['''^\s*\* wiped \(the same limit as the NIP-60 wallet key, `nip60-wallet\.ts`\); the journal's plaintext is\s*$''']
