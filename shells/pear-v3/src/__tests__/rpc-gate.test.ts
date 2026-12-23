@@ -193,6 +193,44 @@ describe('RpcGate: windows and the worker', () => {
     expect(h.toWindow.get(1)).toBeUndefined();
   });
 
+  it('refuses a duplicate nfx.play.open for a sid this window already holds', () => {
+    const h = harness();
+    h.gate.attach(1, MAIN_WINDOW_POLICY);
+    h.ask(1, req(1, 'nfx.play.open', { sid: SID }));
+    h.ask(1, req(2, 'nfx.play.open', { sid: SID }));
+    expect(h.toWorker.map((m) => m['m'])).toEqual(['nfx.play.open']);
+    expect(h.toWindow.get(1)).toEqual([
+      {
+        op: 'res',
+        id: 2,
+        ok: false,
+        e: {
+          code: 'invalid-argument',
+          message: 'invalid-argument: play session already open for this sid',
+        },
+      },
+    ]);
+    // The first open still owns the sid: its success keeps it usable, its failure releases it.
+    h.answer({ op: 'res', id: h.toWorker[0]?.['id'], ok: true, r: {} });
+    h.ask(1, req(3, 'seeding.watch', { sid: SID }));
+    expect(h.toWorker.map((m) => m['m'])).toEqual(['nfx.play.open', 'seeding.watch']);
+
+    const h2 = harness();
+    h2.gate.attach(1, MAIN_WINDOW_POLICY);
+    h2.ask(1, req(1, 'nfx.play.open', { sid: SID }));
+    h2.ask(1, req(2, 'nfx.play.open', { sid: SID }));
+    expect(h2.toWorker).toHaveLength(1);
+    h2.answer({
+      op: 'res',
+      id: h2.toWorker[0]?.['id'],
+      ok: false,
+      e: { code: 'no-seeders', message: 'no-seeders: none' },
+    });
+    h2.ask(1, req(3, 'nfx.play.open', { sid: SID }));
+    expect(h2.toWorker).toHaveLength(2);
+    expect(h2.toWorker[1]?.['m']).toBe('nfx.play.open');
+  });
+
   it('forgets a session whose open failed, so it is not closed twice', () => {
     const h = harness();
     h.gate.attach(1, MAIN_WINDOW_POLICY);
