@@ -19,6 +19,7 @@
  * logs that and starts, and whatever records in it were valid are kept. If it cannot be moved, no
  * save happens at all until it can.
  */
+import { nfx } from '@sovit/core';
 import type { SeederFs } from '@sovit/seeder';
 
 import { randomHex } from '../crypto.js';
@@ -85,6 +86,13 @@ function isRecord(x: unknown): x is SeedRecord {
     (r['stopped'] === undefined || r['stopped'] === true) &&
     (r['title'] === undefined || typeof r['title'] === 'string')
   );
+}
+
+/** A canonical `<namespace>:<video-id>` key, as guards.isVideoAddr accepts. */
+function canonicalVideo(video: string): boolean {
+  if (video.length > 256) return false;
+  const v = nfx.VideoAddr.parse(video);
+  return v.ok && v.value.toString() === video;
 }
 
 /** A record as loaded: its title held to the same rule as a new one. `null`: not a record. */
@@ -183,14 +191,16 @@ export class SeedPolicy {
       Array.isArray(videos)
     )
       return 'not a seeding file';
-    this.#watched = watched;
     const entries = Object.entries(videos);
     let dropped = Math.max(0, entries.length - MAX_NFX_STORED_VIDEOS);
     for (const [video, r] of entries.slice(0, MAX_NFX_STORED_VIDEOS)) {
-      const record = parseRecord(r);
+      const record = canonicalVideo(video) ? parseRecord(r) : null;
       if (record === null) dropped += 1;
       else this.#records.set(video, record);
     }
+    // The switch is trusted only from a clean file: a damaged file (bad keys/records) must not
+    // turn on seeding for everything when it is moved aside and saved again.
+    this.#watched = dropped === 0 ? watched : false;
     return dropped === 0 ? null : 'holding records that cannot be used';
   }
 

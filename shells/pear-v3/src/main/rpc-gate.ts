@@ -324,7 +324,13 @@ export class RpcGate {
       refuse('invalid-argument', 'not a play session of this window');
       return;
     }
-    if (m === 'nfx.play.open' && sid !== undefined && !w.sids.has(sid)) {
+    if (m === 'nfx.play.open' && sid !== undefined) {
+      if (w.sids.has(sid)) {
+        // Already open (or opening) in this window: refuse instead of letting a second open
+        // share the sid, so one failure cannot delete a session another open succeeded with.
+        refuse('invalid-argument', 'play session already open for this sid');
+        return;
+      }
       addedSid = sid;
       w.sids.add(sid);
     } else if (m === 'nfx.play.close' && sid !== undefined) {

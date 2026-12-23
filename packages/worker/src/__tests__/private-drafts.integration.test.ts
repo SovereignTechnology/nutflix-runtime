@@ -722,13 +722,45 @@ describe('the seed policy on disk', () => {
     await policy.load();
     expect(policy.record(VIDEO)?.author).toBe(AUTHOR);
     expect(policy.record(other)).toBeUndefined();
-    expect(policy.watched).toBe(true);
+    expect(policy.watched).toBe(false); // a damaged file does not turn the switch on
     const bad = badFiles(d);
     expect(bad).toHaveLength(1);
     expect(readFileSync(join(d, bad[0] ?? ''), 'utf8')).toBe(text);
     // What was valid is on disk again at once.
     expect(onDisk(d).videos[VIDEO]?.author).toBe(AUTHOR);
     expect(onDisk(d).videos[other]).toBeUndefined();
+  });
+
+  it('drops non-canonical video keys and does not keep watched:true from the damaged file', async () => {
+    const d = await dir();
+    const oddKey = `NFT:testnet:1:nutflix-${'a'.repeat(32)}`;
+    const longKey = `nfx:testnet:1:nutflix-${'c'.repeat(300)}`;
+    const text = JSON.stringify({
+      v: 1,
+      watched: true,
+      videos: {
+        [VIDEO]: { ...DRAFT, author: AUTHOR },
+        [oddKey]: { ...DRAFT, author: AUTHOR },
+        [longKey]: { ...DRAFT, author: AUTHOR },
+      },
+    });
+    await writeFile(join(d, SEEDING_FILE), text);
+    const policy = new SeedPolicy(nodeFs, d);
+    await policy.load();
+    expect(policy.record(VIDEO)?.author).toBe(AUTHOR);
+    expect(policy.record(oddKey)).toBeUndefined();
+    expect(policy.record(longKey)).toBeUndefined();
+    expect(policy.drafts()).toEqual([]);
+    expect(policy.watched).toBe(false);
+    expect(policy.served(VIDEO)).toBe(true); // published, not dependent on the switch
+    const bad = badFiles(d);
+    expect(bad).toHaveLength(1);
+    const saved = JSON.parse(readFileSync(join(d, SEEDING_FILE), 'utf8')) as {
+      watched: boolean;
+      videos: Record<string, SeedRecord>;
+    };
+    expect(saved.watched).toBe(false);
+    expect(Object.keys(saved.videos)).toEqual([VIDEO]);
   });
 
   it('gives each damaged file its own name', async () => {
