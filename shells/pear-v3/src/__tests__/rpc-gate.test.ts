@@ -193,6 +193,27 @@ describe('RpcGate: windows and the worker', () => {
     expect(h.toWindow.get(1)).toBeUndefined();
   });
 
+  it('refuses a second open under a session name the window already holds', () => {
+    const h = harness();
+    h.gate.attach(1, MAIN_WINDOW_POLICY);
+    h.ask(1, req(1, 'nfx.play.open', { sid: SID }));
+    h.ask(1, req(2, 'nfx.play.open', { sid: SID }));
+    expect(h.toWorker.map((m) => m['m'])).toEqual(['nfx.play.open']);
+    expect(h.toWindow.get(1)).toMatchObject([
+      { id: 2, ok: false, e: { code: 'invalid-argument' } },
+    ]);
+
+    // The first open alone decides what becomes of the name: it failed, so the name is free.
+    h.answer({
+      op: 'res',
+      id: h.toWorker[0]?.['id'],
+      ok: false,
+      e: { code: 'no-seeders', message: 'no-seeders: none' },
+    });
+    h.ask(1, req(3, 'nfx.play.open', { sid: SID }));
+    expect(h.toWorker.map((m) => m['m'])).toEqual(['nfx.play.open', 'nfx.play.open']);
+  });
+
   it('forgets a session whose open failed, so it is not closed twice', () => {
     const h = harness();
     h.gate.attach(1, MAIN_WINDOW_POLICY);
