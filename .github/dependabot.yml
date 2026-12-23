@@ -1,0 +1,39 @@
+# Dependabot version updates. Weekly on Monday, patch/minor grouped, majors on
+# their own PR. Cooldown 7 days lets a hijacked publish get yanked first;
+# security updates do not wait for it.
+
+version: 2
+
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: 'deps(npm)'
+    groups:
+      npm-patch:
+        patterns: ['*']
+        update-types: ['patch']
+      npm-minor:
+        patterns: ['*']
+        update-types: ['minor']
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'deps(actions)'
+    groups:
+      actions:
+        patterns: ['*']
+    cooldown:
+      default-days: 7
