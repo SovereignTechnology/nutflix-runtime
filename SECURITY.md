@@ -7,9 +7,7 @@ Once a `1.0.0` ships, this table gets filled in.
 
 ## Reporting a vulnerability
 
-**Do not open a public issue.** Report it privately, either on GitHub (the Security tab, then
-[Report a vulnerability](https://github.com/SovereignTechnology/nutflix-runtime/security/advisories/new))
-or by email to <git@sovtech.pro>, with:
+**Do not open a public issue.** Report it by email to <services@sovtech.pro>, with:
 
 - a description of the issue and its impact
 - steps to reproduce, or a proof of concept
@@ -30,6 +28,6 @@ issues that require an already-compromised machine or physical access.
 
 ## CI
 
-`.github/workflows/security.yml` runs typecheck, build and unit tests, gitleaks, CodeQL
-(javascript-typescript) and zizmor on every push and pull request. `ci.yml` adds the full
-lockfile, registry-signature, lint and cross-platform packaging gates.
+On every push to `main` and every pull request, `.github/workflows/security.yml` runs gitleaks over every
+file and commit, CodeQL (javascript-typescript) and zizmor. `ci.yml` has typecheck, build, tests, lockfile
+and registry-signature checks, and packaging on every platform.
