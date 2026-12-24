@@ -34,7 +34,7 @@ that seeders serve over HTTPS, as nfxd does, through nfx's web player.
     this order: the worker's loopback origin, when the worker can serve the video (a HyperDHT
     seeder, or its own store), then the beacons' `https` origins. The library takes every file from
     the first that holds a rendition. Beside it, a mesh signaled over Nostr (NFX-10 §6) reaches
-    browsers and `nutflixd --mesh-relay` (`nfxd` before its 0.1.5). If it fails to start or stops
+    browsers and `nutflixd --mesh-relay` (`nfxd` before its 0.2.0). If it fails to start or stops
     with a fatal error, the same `<video>` goes on from the worker's progressive stream; a play with
     no worker session has none, and says so.
   - **WebRTC off:** `progressiveUrl` in a plain `<video>`, over HyperDHT alone, as before. A video
