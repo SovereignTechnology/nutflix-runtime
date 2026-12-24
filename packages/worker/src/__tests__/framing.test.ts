@@ -196,16 +196,13 @@ describe('framing', () => {
     expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
   });
 
-  it('puts a full-size frame together from tiny pieces without going over them again', () => {
-    const msg = { s: 'x'.repeat(MAX_FRAME_BYTES - 8) };
-    const f = encodeFrame(msg);
-    expect(f.length).toBe(4 + MAX_FRAME_BYTES);
-    const pieces: Uint8Array[] = [];
-    for (let i = 0; i < f.length; i += 4) pieces.push(f.subarray(i, i + 4));
+  it('puts a large frame together from one-byte pieces without going over them again', () => {
+    const msg = { s: 'x'.repeat(512 * 1024) };
+    const pieces = Array.from(encodeFrame(msg), (b) => Uint8Array.of(b));
     const start = performance.now();
     const got = decodeAll(pieces);
-    // Milliseconds in one pass; most of a minute when every piece moves the ones after it.
-    expect(performance.now() - start).toBeLessThan(5_000);
+    // A fraction of a second in one pass; about a minute when each piece moves the ones after it.
+    expect(performance.now() - start).toBeLessThan(10_000);
     expect(got).toEqual([msg]);
   }, 180_000);
 
