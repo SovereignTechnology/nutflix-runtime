@@ -28,6 +28,9 @@ issues that require an already-compromised machine or physical access.
 
 ## CI
 
-On every push to `main` and every pull request, `.github/workflows/security.yml` runs gitleaks over every
-file and commit, CodeQL (javascript-typescript) and zizmor. `ci.yml` has typecheck, build, tests, lockfile
-and registry-signature checks, and packaging on every platform.
+On every push to `main` and every pull request, `.github/workflows/security.yml` runs gitleaks over current
+files and commit history, CodeQL (javascript-typescript) and zizmor. For pull requests, the history scan
+covers the PR's commits (`base.sha..head.sha`); pushes to `main` scan history reachable from `HEAD`. A
+secret added and removed before the PR base is absent from both PR scans.
+
+`ci.yml` has typecheck, build, tests, lockfile and registry-signature checks, and packaging on every platform.
