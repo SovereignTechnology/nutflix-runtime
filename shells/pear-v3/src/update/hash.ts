@@ -57,9 +57,12 @@ export async function artifactDigest(
   if (!top.isDirectory()) throw new Error('an artifact is a file or a directory');
 
   const lines: { key: string; line: string }[] = [];
+  let entries = 0;
   const walk = async (dir: string, rel: string): Promise<void> => {
     for (const name of await fs.readdir(dir)) {
-      if (lines.length >= MAX_TREE_ENTRIES) throw new Error('the bundle has too many entries');
+      // Directories count as well, though the digest has no line for them.
+      if (entries >= MAX_TREE_ENTRIES) throw new Error('the bundle has too many entries');
+      entries += 1;
       const p = fs.join(dir, name);
       const key = rel === '' ? name : `${rel}/${name}`;
       const st = await fs.lstat(p);

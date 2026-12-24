@@ -661,6 +661,25 @@ describe('the digest a notice names', () => {
     };
     await expect(artifactDigest(fake, nodeSha, '/t')).rejects.toThrow(/too many/);
   }, 120_000);
+
+  it('counts empty directories against that limit too', async () => {
+    const fake: HashFs = {
+      ...nodeFs,
+      lstat: () =>
+        Promise.resolve({
+          isFile: () => false,
+          isDirectory: () => true,
+          isSymbolicLink: () => false,
+          mode: 0o755,
+        }),
+      readdir: (p) =>
+        Promise.resolve(
+          p === '/t' ? Array.from({ length: MAX_TREE_ENTRIES + 1 }, (_, i) => String(i)) : [],
+        ),
+      join: (a, b) => `${a}/${b}`,
+    };
+    await expect(artifactDigest(fake, nodeSha, '/t')).rejects.toThrow(/too many/);
+  }, 120_000);
 });
 
 // ---- the relays -------------------------------------------------------------------------------
