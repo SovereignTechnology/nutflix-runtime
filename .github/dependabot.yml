@@ -1,0 +1,101 @@
+# Dependabot version updates. Weekly on Monday, patch/minor grouped, majors on
+# their own PR. Cooldown 7 days lets a hijacked publish get yanked first;
+# security updates do not wait for it.
+
+version: 2
+
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: 'deps(npm)'
+    groups:
+      npm-patch:
+        patterns: ['*']
+        update-types: ['patch']
+      npm-minor:
+        patterns: ['*']
+        update-types: ['minor']
+    ignore:
+      # Tests hold these at one version, so an update can only pass by hand: runtime-pins.test.ts wants
+      # the worker's modules at what nutflix-pear and shells/pear-v2/app pin and names bare-fs's version,
+      # and packaging.test.ts names bare-sidecar's. Security updates still come: `update-types` limits
+      # version updates only.
+      - dependency-name: 'bare-encoding'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'bare-fs'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'bare-path'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'bare-sidecar'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'corestore'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'hyperdht'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'nostr-tools'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+      - dependency-name: 'sodium-native'
+        update-types:
+          [
+            'version-update:semver-major',
+            'version-update:semver-minor',
+            'version-update:semver-patch',
+          ]
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'deps(actions)'
+    groups:
+      actions:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+    cooldown:
+      default-days: 7
