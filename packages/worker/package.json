@@ -50,7 +50,7 @@
     "bare-fs": "4.8.4",
     "bare-http1": "4.6.3",
     "bare-path": "3.1.2",
-    "bare-subprocess": "6.1.0",
+    "bare-subprocess": "6.2.3",
     "bare-ws": "3.3.0",
     "corestore": "7.16.1",
     "hyperdht": "6.36.0",
@@ -60,7 +60,7 @@
   "devDependencies": {
     "@types/ws": "8.18.2",
     "bare-sidecar": "0.5.4",
-    "fast-check": "4.10.2",
+    "fast-check": "4.11.1",
     "ws": "8.23.4"
   }
 }

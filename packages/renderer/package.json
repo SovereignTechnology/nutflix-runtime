@@ -31,7 +31,7 @@
     "hyperdht": "6.36.0",
     "jsdom": "29.1.1",
     "nostr-tools": "2.26.0",
-    "playwright-core": "1.65.0",
+    "playwright-core": "1.66.1",
     "ws": "8.23.4"
   }
 }
