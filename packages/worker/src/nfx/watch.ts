@@ -354,12 +354,25 @@ export class NfxWatchSession {
   }
 
   private fetchOnce(sha: string, size: number, exact: boolean): Promise<Uint8Array> {
-    let p = this.fetching.get(sha);
+    // Coalesce only identical requests: same sha with a different size/exact is a different file
+    // promise (a duplicate sha entry in a hash list must not reuse another entry's request).
+    const key = `${sha}:${size}:${exact ? 'exact' : 'max'}`;
+    let p = this.fetching.get(key);
     if (p === undefined) {
-      p = this.o.fetcher.fetch(sha, size, exact).finally(() => {
-        this.fetching.delete(sha);
-      });
-      this.fetching.set(sha, p);
+      let tracked: Promise<Uint8Array>;
+      tracked = this.o.fetcher
+        .fetch(sha, size, exact)
+        .then((bytes) => {
+          if (exact ? bytes.byteLength !== size : bytes.byteLength > size) {
+            throw new NfxFetchError([exact ? 'wrong-size' : 'too-large']);
+          }
+          return bytes;
+        })
+        .finally(() => {
+          if (this.fetching.get(key) === tracked) this.fetching.delete(key);
+        });
+      this.fetching.set(key, tracked);
+      p = tracked;
     }
     return p;
   }

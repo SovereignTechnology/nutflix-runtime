@@ -168,6 +168,43 @@ describe('NfxWatchSession', () => {
     expect(new Set(fetcher.asked).size).toBe(fetcher.asked.length);
   });
 
+  it('coalesces fetches by sha+size+exact and rejects a wrong-length file', async () => {
+    const sha = 'e'.repeat(64);
+    let calls = 0;
+    const fetcher: NfxFetcher = {
+      fetch: (s, size) => {
+        calls++;
+        return sleep(5).then(() => new Uint8Array(size).fill(size % 251));
+      },
+      close: () => Promise.resolve(),
+    };
+    const s = session(testNfxVideo(), await spoolDir(), fetcher);
+    const once = (
+      s as unknown as {
+        fetchOnce(sha: string, size: number, exact: boolean): Promise<Uint8Array>;
+      }
+    ).fetchOnce.bind(s);
+    const [a, b] = await Promise.all([once(sha, 10, true), once(sha, 20, true)]);
+    expect(calls).toBe(2);
+    expect(a.byteLength).toBe(10);
+    expect(b.byteLength).toBe(20);
+    const [c, d] = await Promise.all([once(sha, 10, true), once(sha, 10, true)]);
+    expect(calls).toBe(3);
+    expect(c).toBe(d);
+    // A fetcher that returns the wrong length cannot satisfy the request.
+    const bad = session(testNfxVideo(), await spoolDir(), {
+      fetch: () => Promise.resolve(new Uint8Array(5)),
+      close: () => Promise.resolve(),
+    });
+    const onceBad = (
+      bad as unknown as {
+        fetchOnce(sha: string, size: number, exact: boolean): Promise<Uint8Array>;
+      }
+    ).fetchOnce.bind(bad);
+    await expect(onceBad(sha, 10, true)).rejects.toThrow(/wrong-size/);
+    await expect(onceBad(sha, 4, false)).rejects.toThrow(/too-large/);
+  });
+
   it('pear #97: plays only a held rendition, the most-held first, and lists only those', async () => {
     const v = testNfxVideo();
     const held = (named: [string, number][], all = 0): nfx.RenditionAvailability => ({

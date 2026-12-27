@@ -36,6 +36,8 @@ export type Sha256Factory = () => Sha256;
 
 /** No bundle holds more; a tree that does is refused rather than walked for ever. */
 export const MAX_TREE_ENTRIES = 200_000;
+/** No bundle nests deeper; a symlink-free empty-dir chain is refused at the cap. */
+export const MAX_TREE_DEPTH = 64;
 
 async function fileDigest(fs: HashFs, sha: Sha256Factory, path: string): Promise<string> {
   const h = sha();
@@ -57,9 +59,13 @@ export async function artifactDigest(
   if (!top.isDirectory()) throw new Error('an artifact is a file or a directory');
 
   const lines: { key: string; line: string }[] = [];
-  const walk = async (dir: string, rel: string): Promise<void> => {
+  let entries = 0;
+  const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
+    if (depth > MAX_TREE_DEPTH) throw new Error('the bundle is nested too deeply');
     for (const name of await fs.readdir(dir)) {
-      if (lines.length >= MAX_TREE_ENTRIES) throw new Error('the bundle has too many entries');
+      // Count directories too: an empty-dir bomb would otherwise walk unbounded.
+      entries += 1;
+      if (entries > MAX_TREE_ENTRIES) throw new Error('the bundle has too many entries');
       const p = fs.join(dir, name);
       const key = rel === '' ? name : `${rel}/${name}`;
       const st = await fs.lstat(p);
@@ -68,7 +74,7 @@ export async function artifactDigest(
           key,
           line: `${JSON.stringify([key, 'link', false, await fs.readlink(p)])}\n`,
         });
-      else if (st.isDirectory()) await walk(p, key);
+      else if (st.isDirectory()) await walk(p, key, depth + 1);
       else if (st.isFile()) {
         const exec = (st.mode & 0o100) !== 0;
         const digest = await fileDigest(fs, sha, p);
@@ -76,7 +82,7 @@ export async function artifactDigest(
       } else throw new Error('a bundle holds only files and symlinks');
     }
   };
-  await walk(path, '');
+  await walk(path, '', 0);
   lines.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const h = sha();
   for (const l of lines) h.update(encoder.encode(l.line));

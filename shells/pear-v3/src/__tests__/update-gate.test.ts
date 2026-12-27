@@ -20,6 +20,7 @@ import { MAIN_WINDOW_POLICY, RpcGate } from '../main/rpc-gate.ts';
 import { installedApp, startUpdater } from '../main/update-proc.ts';
 import { UpdateGate, artifactName, verlinkOf, type GateDeps } from '../update/gate.ts';
 import {
+  MAX_TREE_DEPTH,
   MAX_TREE_ENTRIES,
   artifactDigest,
   type HashFs,
@@ -640,6 +641,42 @@ describe('the digest a notice names', () => {
     symlinkSync('real', join(d, 'link'));
     await expect(digest(join(d, 'link'))).rejects.toThrow(/symlink/);
   });
+
+  it('counts empty directories toward MAX_TREE_ENTRIES and caps depth', async () => {
+    // One directory holding more empty directories than the cap: refused.
+    const wide: HashFs = {
+      ...nodeFs,
+      lstat: (p) =>
+        Promise.resolve({
+          isFile: () => false,
+          isDirectory: () => p === '/t' || p.startsWith('/t/d'),
+          isSymbolicLink: () => false,
+          mode: 0o755,
+        }),
+      readdir: (p) =>
+        Promise.resolve(
+          p === '/t' ? Array.from({ length: MAX_TREE_ENTRIES + 1 }, (_, i) => `d${i}`) : [],
+        ),
+      join: (a, b) => `${a}/${b}`,
+    };
+    await expect(artifactDigest(wide, nodeSha, '/t')).rejects.toThrow(/too many/);
+    // An empty-dir chain deeper than the cap: refused without walking forever.
+    const deep: HashFs = {
+      ...nodeFs,
+      lstat: () => {
+        return Promise.resolve({
+          isFile: () => false,
+          isDirectory: () => true,
+          isSymbolicLink: () => false,
+          mode: 0o755,
+        });
+      },
+      readdir: () => Promise.resolve(['d']),
+      join: (a, b) => `${a}/${b}`,
+    };
+    await expect(artifactDigest(deep, nodeSha, '/t')).rejects.toThrow(/deep/);
+    expect(MAX_TREE_DEPTH).toBeGreaterThan(0);
+  }, 30_000);
 
   it('refuses a tree with too many entries', async () => {
     const fake: HashFs = {
