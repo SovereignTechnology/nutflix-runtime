@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@sovit/seeder": "0.0.0",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
     "bare-sidecar": "0.5.4",
