@@ -13,10 +13,10 @@ Nothing is released yet: there is no production `pear://` link. The design is in
 
 - **Watch free NFX videos** seeded by [nutflix-pear](https://github.com/SovereignTechnology/nutflix-pear)
   desktop apps, over HyperDHT (NFX-12) natively in the app's Bare worker.
-- **Trade video with web browsers and nutflixd** (`nfxd` before its 0.1.5) over WebRTC, signaled
+- **Trade video with web browsers and nutflixd** (`nfxd` before its 0.2.0) over WebRTC, signaled
   over Nostr (NFX-10 §6). This runs in the app's Chromium window, and is the same player as the web
   client.
-- **Play videos only nutflixd serves** (`nfxd` before its 0.1.5), from the HTTPS origins its beacons
+- **Play videos only nutflixd serves** (`nfxd` before its 0.2.0), from the HTTPS origins its beacons
   name, through that same player in the window (with WebRTC on or off; off means no peer
   connection). Those hosts see the viewer's IP address and which videos it plays, as any seeder
   does; Settings says so. The Bare worker stays HyperDHT-only. Shape (a)'s main refuses `https:` to
