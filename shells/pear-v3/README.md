@@ -559,11 +559,11 @@ is imported from there unchanged. The MSIX settings and the Windows SDK lookup a
   subject and then never change.
 - **Turning updates on** takes: a `pear multisig` production link, set as `RELEASE_UPGRADE_LINK`; each
   release notice signed with the SovTech key; and the `vendor/nutflix-pear` submodule at a
-  nutflix-pear commit whose `RUNTIME_PRODUCTION_LINK` is that same link. `8a22082` is the first
-  whose release scripts know `nutflix-runtime` and this app's artifact names, but it still has
-  `RUNTIME_PRODUCTION_LINK = null`, and its publish step refuses a nutflix-runtime notice while the
-  link is `null`. A later, reviewed nutflix-pear commit must set it before any notice can be
-  published. The commit pinned today, `edd769c`, is older and takes no `--d nutflix-runtime`.
+  nutflix-pear commit whose `RUNTIME_PRODUCTION_LINK` is that same link. The release scripts of the
+  commit pinned today, `0866c14`, know `nutflix-runtime` and this app's artifact names, but it still
+  has `RUNTIME_PRODUCTION_LINK = null`, and its publish step refuses a nutflix-runtime notice while
+  the link is `null`. A later, reviewed nutflix-pear commit must set it before any notice can be
+  published.
   [`docs/release.md`](../../docs/release.md) is the runbook, step by step, and says which steps are
   the tool's (`scripts/release/`) and which are the owner's.
 - The MSIX manifest gets `packageManagement`, `unvirtualizedResources` and write virtualization off

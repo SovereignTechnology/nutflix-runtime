@@ -324,7 +324,13 @@ export class RpcGate {
       refuse('invalid-argument', 'not a play session of this window');
       return;
     }
-    if (m === 'nfx.play.open' && sid !== undefined && !w.sids.has(sid)) {
+    if (m === 'nfx.play.open' && sid !== undefined) {
+      // As the worker answers it. Passed on, its fate and the first one's would share one name:
+      // the first could fail and take the name from a second that went through.
+      if (w.sids.has(sid)) {
+        refuse('invalid-argument', 'duplicate session id');
+        return;
+      }
       addedSid = sid;
       w.sids.add(sid);
     } else if (m === 'nfx.play.close' && sid !== undefined) {

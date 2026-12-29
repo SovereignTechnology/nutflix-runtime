@@ -15,7 +15,7 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
-    "node": ">=22.18.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "workspaces": [
     "vendor/nutflix-pear/packages/core",
@@ -44,6 +44,7 @@
     "vitest": "5.1.0"
   },
   "overrides": {
-    "enhanced-resolve": "5.26.2"
+    "enhanced-resolve": "5.26.2",
+    "node-gyp": "13.2.0"
   }
 }
