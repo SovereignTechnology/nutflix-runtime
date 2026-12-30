@@ -63,6 +63,7 @@ import {
   RELEASE_REPO,
   assertArtifactBytes,
   ghCommand,
+  ownRunRefusal,
   parseRunId,
   runArtifacts,
   verifyMainRun,
@@ -863,6 +864,8 @@ describe('where a release comes from', () => {
 
   it.each([
     ['a pull request', { event: 'pull_request' }, /triggered by "pull_request"/],
+    ['the weekly scheduled run', { event: 'schedule' }, /triggered by "schedule"/],
+    ['a manual run', { event: 'workflow_dispatch' }, /triggered by "workflow_dispatch"/],
     ['another branch', { head_branch: 'feature' }, /not main/],
     ['another commit', { head_sha: 'cd'.repeat(20) }, /it built/],
     ['a run still going', { status: 'in_progress', conclusion: null }, /has not completed/],
@@ -874,6 +877,30 @@ describe('where a release comes from', () => {
     ['another run', { id: 1 }, /another run/],
   ])('refuses %s', async (_n, over, re) => {
     await refusedAsync(verifyMainRun(fakeApi(goodRun(over)), RUN, COMMIT), re);
+  });
+
+  // The release proof runs inside the run it asks about, on every trigger ci.yml has. It must be
+  // refused there, and for the one reason that trigger gives.
+  it.each([
+    ['push', {}],
+    ['pull_request', { event: 'pull_request', head_branch: 'feature' }],
+    ['schedule', { event: 'schedule' }],
+    ['workflow_dispatch', { event: 'workflow_dispatch' }],
+  ])('refuses the run a %s job is part of, for that trigger’s reason', async (event, over) => {
+    const going = goodRun({ status: 'in_progress', conclusion: null, ...over });
+    await refusedAsync(verifyMainRun(fakeApi(going), RUN, COMMIT), ownRunRefusal(event));
+  });
+
+  it('holds its own run’s refusal to the trigger it has, and to no other', () => {
+    const said = (event: string): string =>
+      event === 'push'
+        ? `run 1 is not a release build: it has not completed (in_progress)`
+        : `run 1 is not a release build: it was triggered by "${event}", not a push`;
+    const events = ['push', 'pull_request', 'schedule', 'workflow_dispatch'];
+    for (const a of events)
+      for (const b of events) expect(ownRunRefusal(a).test(said(b))).toBe(a === b);
+    for (const bad of [undefined, '', 'Push', 'push"|.*', 'a b'])
+      refused(() => ownRunRefusal(bad), /GITHUB_EVENT_NAME/);
   });
 
   it('requires the commit to be in main’s history', async () => {
