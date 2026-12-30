@@ -12,8 +12,13 @@
  * - **HyperDHT** (`hyperdhtEndpoints`, for the worker's `nfx.play.open`): a `hyperdht` endpoint
  *   whose `bind` verifies (core's `verifyHyperdhtBind`: the peer key signed this seeder and this
  *   network), each peer key once, at most `MAX_NFX_PEERS`, in the order of the beacons, newest
- *   first. Such an endpoint carries no rendition list, so each reachable seeder holds every
- *   rendition (`all`), and `named` stays empty.
+ *   first. What it serves is its optional `renditions` (NFX-12 §2, for a seeder that keeps some
+ *   renditions, NFX-18), absent meaning every rendition. A seeder holds what its endpoints among
+ *   those peers hold together, counted by core's `countHolders` (nutflix-pear #97), so the worker
+ *   never picks a rendition that none of the peers it dials holds: an endpoint past the cap, or a
+ *   peer key an earlier seeder named, adds nothing (as in nutflix-pear's `beaconPeers`). An id the
+ *   worker would refuse (longer than `MAX_LABEL`, or with a control character) is dropped; an
+ *   endpoint left holding nothing is no peer and counts for no seeder's reach.
  * - **HTTPS** (`httpsOrigins`, for nfx's web player in this page; the worker fetches no `https`):
  *   - `https:` only; no user-info, query or fragment, because the player appends `/<root>/…` to
  *     the base and a query would steer its requests; a public host (`isPublicHost`), so that no
@@ -33,12 +38,14 @@ import type { NfxVideo, NostrEvent } from '@sovit/core';
 import {
   KIND_MANIFEST,
   MAX_RENDITION_ID_LENGTH,
+  countHolders,
   parseBeacon,
   verifyHyperdhtBind,
   type Beacon,
+  type SeederHolds,
 } from '@sovit/core/nfx';
 import {
-  MAX_NFX_HELD_SEEDERS,
+  MAX_LABEL,
   MAX_NFX_PEERS,
   type NfxHeldWire,
   type NfxHyperdhtEndpointWire,
@@ -52,7 +59,7 @@ export interface HyperdhtEndpoints {
   readonly peers: readonly NfxHyperdhtEndpointWire[];
   /** Seeders with a valid, free beacon for this video, whatever they name. */
   readonly seeders: number;
-  /** Of those, the ones naming at least one verified `hyperdht` endpoint. */
+  /** Of those, the ones with an endpoint in `peers`. */
   readonly reachable: number;
   /** What those seeders hold, as `nfx.play.open` takes it. */
   readonly held: NfxHeldWire;
@@ -85,6 +92,20 @@ function freeBeacons(
   return out;
 }
 
+/** C0, DEL and C1 controls: the worker's `text` guard refuses them in a rendition id of `held`. */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * What a `hyperdht` endpoint's `renditions` says it serves: `null` for every rendition (absent),
+ * else its ids the worker takes in `held` (`MAX_LABEL` characters at most, no control character).
+ * Empty: nothing this app can ask it for.
+ */
+export function hyperdhtClaim(renditions: readonly string[] | undefined): string[] | null {
+  if (renditions === undefined) return null;
+  return renditions.filter((id) => id.length <= MAX_LABEL && !CONTROL.test(id));
+}
+
 /** The HyperDHT endpoints `events` (beacons, any order) name for `video` at `now` (unix seconds). */
 export function hyperdhtEndpoints(
   video: Pick<NfxVideo, 'id' | 'author' | 'namespace'>,
@@ -93,25 +114,36 @@ export function hyperdhtEndpoints(
 ): HyperdhtEndpoints {
   const peers = new Map<string, NfxHyperdhtEndpointWire>();
   const beacons = freeBeacons(video, events, now);
-  let reachable = 0;
+  // One entry per reachable seeder: what its endpoints in `peers` hold together.
+  const holds: SeederHolds[] = [];
   for (const b of beacons) {
-    let named = false;
+    let all = false;
+    const ids = new Set<string>();
+    // The peers taken from this beacon: a second endpoint for one of them adds what it names.
+    const own = new Set<string>();
     for (const e of b.content.endpoints) {
       if (e.t !== 'hyperdht') continue;
+      if (!own.has(e.peer) && (peers.has(e.peer) || peers.size >= MAX_NFX_PEERS)) continue;
       if (!verifyHyperdhtBind(e.peer, e.bind, b.seeder, video.namespace)) continue;
-      named = true;
-      if (peers.size < MAX_NFX_PEERS && !peers.has(e.peer)) {
+      const claim = hyperdhtClaim(e.renditions);
+      // An endpoint left holding nothing is asked for nothing.
+      if (claim !== null && claim.length === 0) continue;
+      if (!own.has(e.peer)) {
         peers.set(e.peer, { t: 'hyperdht', peer: e.peer, bind: e.bind });
+        own.add(e.peer);
       }
+      if (claim === null) all = true;
+      else for (const id of claim) ids.add(id);
     }
-    if (named) reachable += 1;
+    if (own.size > 0) holds.push(all ? 'all' : ids);
   }
-  const counted = Math.min(reachable, MAX_NFX_HELD_SEEDERS);
+  // Bounded as the worker's guard bounds `held`: core counts at most 64 seeders and 32 ids.
+  const counted = countHolders(holds);
   return {
     peers: [...peers.values()],
     seeders: beacons.length,
-    reachable,
-    held: { seeders: counted, all: counted, named: [] },
+    reachable: holds.length,
+    held: { seeders: counted.seeders, all: counted.all, named: [...counted.named] },
   };
 }
 
