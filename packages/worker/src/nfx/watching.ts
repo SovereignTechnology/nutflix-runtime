@@ -132,7 +132,8 @@ export class NfxWatching {
     }
     // This node's own copy first: it needs no network, and its files are checked as they are read.
     const fetchers: NfxFetcher[] = [];
-    if (this.d.store.get(video)?.root === a.root)
+    const stored = this.d.store.get(video)?.root === a.root;
+    if (stored)
       fetchers.push(new StoreFetcher({ files: this.d.store, video, crypto: this.d.crypto }));
     if (peers.length > 0)
       fetchers.push(
@@ -155,7 +156,7 @@ export class NfxWatching {
     this.sessions.set(a.sid, session);
     this.d.onChange?.();
     try {
-      return await this.start(session, video, a);
+      return await this.start(session, video, a, stored);
     } catch (err) {
       // A close that came first made the fetches fail: the session closed is the reason.
       const closedFirst = session.closed;
@@ -174,6 +175,7 @@ export class NfxWatching {
     s: PlaySession,
     video: nfx.VideoAddr,
     a: NfxPlayOpenArgs,
+    stored: boolean,
   ): Promise<NfxPlayOpenResult> {
     const alive = (): void => {
       if (s.closed) fail('session-closed', 'the play session closed');
@@ -197,10 +199,11 @@ export class NfxWatching {
     s.files = new Map(list.files.map((f) => [f.sha256, f]));
 
     // nutflix-pear #97: only renditions someone holds, the most-held first (the bandwidth breaks
-    // ties), as `NfxWatchSession.open` chooses; then the host's order of preference, if any.
+    // ties), as `NfxWatchSession.open` chooses; then the host's order of preference, if any. A
+    // video in this node's own store is there whole, so what seeders hold limits nothing.
     const all = wireRenditions(list.renditions);
     const held =
-      a.held === undefined
+      stored || a.held === undefined
         ? undefined
         : { seeders: a.held.seeders, all: a.held.all, named: new Map(a.held.named) };
     const preferred = held === undefined ? all : nfx.preferRenditions(all, held);

@@ -374,6 +374,46 @@ describe('the worker and nutflix-pear over NFX-12 (hyperdht testnet)', () => {
     expect(w.fatal).toEqual([]);
   });
 
+  it('(c) a stored video plays in every rendition, whatever the seeders online hold', async () => {
+    const v = testNfxVideo();
+    const full = await pearSeeder(memorySource(v.files, v.video), NFX_NS);
+    const { w } = await worker();
+    // One seeder online, which names 360p alone.
+    const args = (over: Partial<NfxPlayOpenArgs> = {}): NfxPlayOpenArgs => ({
+      sid: sid(),
+      video: v.video,
+      root: v.root,
+      segs: v.segs,
+      peers: [full],
+      held: { seeders: 1, all: 0, named: [['360p', 1]] },
+      origin: false,
+      ...over,
+    });
+    const ids = (o: { renditions: readonly { id: string }[] }): string[] =>
+      o.renditions.map((r) => r.id);
+
+    // Not stored: only what the seeder names.
+    const remote = await w.client.request('nfx.play.open', args());
+    expect([remote.rendition, ids(remote)]).toEqual(['360p', ['360p']]);
+    await expect(
+      w.client.request('nfx.play.open', args({ renditions: ['720p'] })),
+    ).rejects.toMatchObject({ code: 'not-found' });
+
+    // Stored: every rendition is on this disk.
+    await w.client.request('nfx.seed.start', {
+      video: v.video,
+      root: v.root,
+      segs: v.segs,
+      peers: [full],
+    });
+    const local = await w.client.request('nfx.play.open', args());
+    expect([local.rendition, ids(local)]).toEqual(['720p', ['720p', '360p']]);
+    const asked = await w.client.request('nfx.play.open', args({ renditions: ['720p'] }));
+    expect(asked.rendition).toBe('720p');
+    expect((await httpGet(asked.progressiveUrl!)).body.equals(Buffer.from(v.expected))).toBe(true);
+    expect(w.fatal).toEqual([]);
+  });
+
   it('(d) the origin serves what a web player asks for, and only that; from the store too', async () => {
     const v = vectorVideo();
     const ns = namespaceOf(v.video);

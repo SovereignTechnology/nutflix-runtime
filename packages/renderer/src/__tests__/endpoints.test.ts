@@ -175,6 +175,53 @@ describe('hyperdhtEndpoints', () => {
     expect(got.held).toEqual({ seeders: 1, all: 0, named: [['720p', 1]] });
   });
 
+  it('counts only the endpoints it dials: seeders past the cap never decide the rendition', () => {
+    // The newest seeder: one endpoint among the sixteen, one past them. Fifteen more hold 720p.
+    const split = new Key();
+    const extra = Array.from({ length: 15 }, () => ({ ...hyperdht(split), renditions: ['720p'] }));
+    const past = { ...hyperdht(split), renditions: ['360p'] };
+    const late = Array.from({ length: 17 }, () => new Key());
+    const got = hyperdhtEndpoints(
+      video,
+      [
+        beacon(split, addr, [{ ...hyperdht(split), renditions: ['720p'] }, ...extra, past], {
+          createdAt: T,
+        }),
+        ...late.map((s, i) =>
+          beacon(s, addr, [{ ...hyperdht(s), renditions: ['360p'] }], { createdAt: T - 1 - i }),
+        ),
+      ],
+      T,
+    );
+    expect(got.peers).toHaveLength(16);
+    expect(got.peers.map((p) => p.peer)).not.toContain(past.peer);
+    expect(got).toMatchObject({ seeders: 18, reachable: 1 });
+    expect(got.held).toEqual({ seeders: 1, all: 0, named: [['720p', 1]] });
+  });
+
+  it('a second endpoint for a peer adds what it names, for the seeder that brought the peer', () => {
+    const s = new Key();
+    const e = hyperdht(s);
+    const got = hyperdhtEndpoints(
+      video,
+      [
+        beacon(s, addr, [
+          { ...e, renditions: ['360p'] },
+          { ...e, renditions: ['720p'] },
+        ]),
+      ],
+      T,
+    );
+    expect(got.peers.map((p) => p.peer)).toEqual([e.peer]);
+    expect(got.held.seeders).toBe(1);
+    expect(new Map(got.held.named)).toEqual(
+      new Map([
+        ['360p', 1],
+        ['720p', 1],
+      ]),
+    );
+  });
+
   it('gives the worker a `held` its own guard takes, whatever the beacons name', () => {
     const seeders = Array.from({ length: 70 }, () => new Key());
     const events = seeders.map((s, i) =>
@@ -193,8 +240,8 @@ describe('hyperdhtEndpoints', () => {
       ),
     );
     const got = hyperdhtEndpoints(video, events, T);
-    expect(got.reachable).toBe(70);
-    expect(got.held.seeders).toBe(64);
+    // Sixteen are dialed, six of them whole; the others name 80 ids between them.
+    expect(got).toMatchObject({ seeders: 70, reachable: 16, held: { seeders: 16, all: 6 } });
     expect(got.held.named.length).toBe(32);
     const args = {
       sid: 'ab'.repeat(16),
